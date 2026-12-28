@@ -5,6 +5,8 @@ services:
     runtime: docker
     rootDir: backend
     plan: free
+    # Next to the database. Render can't change this after the first deploy.
+    region: singapore
     healthCheckPath: /api/health
     envVars:
       - key: DATABASE_URL

@@ -9,7 +9,7 @@ Menu names on these sites may differ a little from what is written here.
 
 ## 1. Neon: the database
 
-1. Create an account at https://neon.com and a project. Pick a region near your users, and use a nearby one on Render.
+1. Create an account at https://neon.com and a project. Pick **Singapore**, to match `region` in `render.yaml`. For another region, change both before the first deploy.
 2. Open the connection details, turn **connection pooling off**, and copy the connection string (`postgresql://...`). This is `DATABASE_URL`.
 
 ## 2. Cloudflare R2: images
