@@ -10,6 +10,11 @@
   --accent-soft: #dfe7fc;
   --danger: #b3261e;
   --danger-soft: #fbe6e4;
+  --dot: #c3ccdb;
+  --spark: #e39a00;
+  --shadow: 0 1px 2px rgb(20 35 80 / .06), 0 4px 14px rgb(20 35 80 / .06);
+  --shadow-high: 0 2px 4px rgb(20 35 80 / .06), 0 18px 40px rgb(20 35 80 / .16);
+  --ease: cubic-bezier(.2, .8, .2, 1);
   color-scheme: light;
   font: 15px/1.45 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
   color: var(--text);
@@ -28,6 +33,10 @@
   --accent-soft: #28365a;
   --danger: #ff9d94;
   --danger-soft: #46221f;
+  --dot: #2a3346;
+  --spark: #ffc845;
+  --shadow: 0 1px 2px rgb(0 0 0 / .3), 0 4px 14px rgb(0 0 0 / .2);
+  --shadow-high: 0 2px 4px rgb(0 0 0 / .3), 0 20px 44px rgb(0 0 0 / .5);
   color-scheme: dark;
 }
 
@@ -57,6 +66,7 @@ button:disabled { opacity: .5; cursor: default !important; }
 .icon-button.small { width: 28px; height: 28px; }
 .icon-button:hover { background: var(--sunken); }
 .actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.divider { align-self: stretch; width: 1px; margin: 4px; background: var(--line); }
 
 .menu { position: relative; flex: none; }
 .menu-list {
@@ -81,10 +91,35 @@ button:disabled { opacity: .5; cursor: default !important; }
 .dashboard .error { border-radius: 8px; }
 .dashboard main { flex: 1; }
 .dashboard footer { color: var(--muted); font-size: 14px; }
-.empty { display: grid; justify-items: start; gap: 12px; max-width: 460px; padding: 9vh 0; }
-.empty h2 { font-size: 32px; line-height: 1.15; letter-spacing: -.02em; }
-.empty p { color: var(--muted); font-size: 17px; margin-bottom: 8px; }
-.projects { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 24px; }
+.empty { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); align-items: center; gap: 40px; min-height: min(68vh, 620px); }
+.empty-text { display: grid; justify-items: start; gap: 18px; }
+.empty h2 { font-size: clamp(34px, 4.6vw, 56px); line-height: 1.05; letter-spacing: -.035em; text-wrap: balance; }
+.empty p { max-width: 42ch; color: var(--muted); font-size: 18px; text-wrap: pretty; }
+.empty-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+.button.large { min-height: 46px; padding: 0 20px; border-radius: 10px; font-size: 16px; }
+.list-title { margin-bottom: 18px; font-size: 26px; letter-spacing: -.02em; }
+.list-title span { margin-left: 4px; color: var(--muted); font-weight: 400; }
+
+.grid, .grid::after { position: fixed; inset: 0; z-index: -1; pointer-events: none; background: radial-gradient(circle, var(--dot) 1.1px, transparent 1.6px) 0 0 / 24px 24px; }
+.grid::after {
+  content: ''; background-image: radial-gradient(circle, var(--accent) 1.4px, transparent 1.9px);
+  mask-image: radial-gradient(260px circle at var(--x, -400px) var(--y, -400px), #000, transparent);
+}
+
+.hero { width: 100%; height: auto; overflow: visible; user-select: none; }
+.hero-arrow path { fill: none; stroke: var(--muted); stroke-width: 2; }
+.hero-arrow circle { fill: var(--spark); opacity: 0; }
+.hero > g[transform] { cursor: grab; touch-action: none; }
+.hero > g[transform]:active { cursor: grabbing; }
+.hero-node rect { fill: var(--surface); stroke-width: 2; filter: drop-shadow(0 6px 14px rgb(10 20 45 / .16)); transition: stroke-width .2s; }
+.hero > g[transform]:hover rect { stroke-width: 3; }
+.hero-node text { fill: var(--text); font-size: 15px; font-weight: 600; }
+.projects { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 24px; }
+.projects li { position: relative; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); }
+/* Keeps an open menu above the cards after it. */
+.projects li:focus-within { z-index: 1; }
+.projects .cover { border: 0; border-bottom: 1px solid var(--line); border-radius: 13px 13px 0 0; padding: 10px; }
+.projects .caption { padding: 10px 8px 12px 14px; }
 
 .cover { display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 10; padding: 6px; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
 .cover:hover { border-color: var(--accent); }
@@ -137,6 +172,12 @@ aside h3 { margin-bottom: 6px; font-size: 13px; color: var(--muted); }
   .rail { width: 60px; }
   .topbar .button span { display: none; }
   .dashboard .actions { margin-left: 0; flex-wrap: wrap; }
+  .divider { display: none; }
+  .empty { grid-template-columns: 1fr; gap: 28px; padding-top: 8px; }
+  /* The buttons wrap, so this menu hangs below all of them instead of below its own. */
+  .dashboard header .actions { position: relative; }
+  .dashboard header .menu { position: static; }
+  .dashboard header .menu-list { left: 0; }
 }
 
 /* Template picker */
@@ -186,3 +227,46 @@ aside .error { margin-top: 8px; border-radius: 8px; font-size: 13px; }
 .info { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 16px; border-radius: 8px; background: var(--accent-soft); }
 .info strong { overflow-wrap: anywhere; }
 .info .name-input { width: 260px; }
+
+/* Motion. All of it is decoration, so none of it plays for people who prefer less. */
+@media (prefers-reduced-motion: no-preference) {
+  .button, .icon-button, .rail button, .cover, .icon-grid button, .menu-list button, .link, input { transition: background-color .18s, border-color .18s, color .18s, box-shadow .25s, filter .18s, transform .18s var(--ease); }
+  .button:active:enabled, .icon-button:active:enabled, .rail button:active { transform: scale(.96); }
+
+  .projects li { transition: transform .3s var(--ease), box-shadow .3s, border-color .2s; animation: rise .5s var(--ease) backwards; }
+  .projects li:hover { transform: translateY(-4px); border-color: var(--accent); box-shadow: var(--shadow-high); }
+  .cover img { transition: transform .45s var(--ease); }
+  .projects li:hover .cover img, .template:hover .cover img { transform: scale(1.04); }
+  .icon-grid button:hover .chip { transform: translateY(-2px) scale(1.06); }
+  .chip { transition: transform .2s var(--ease); }
+
+  .empty-text > * { animation: rise .6s var(--ease) backwards; }
+  .empty-text > :nth-child(2) { animation-delay: 70ms; }
+  .empty-text > :nth-child(3) { animation-delay: 140ms; }
+  .hero-node { transform-box: fill-box; transform-origin: center; animation: pop .55s var(--ease) backwards; }
+  .hero-arrow { animation: fade .5s backwards; }
+  .hero-arrow circle { animation: travel 2.6s cubic-bezier(.5, 0, .5, 1) infinite; }
+
+  .menu-list { transform-origin: top; animation: pop .16s var(--ease); }
+  .template-dialog { animation: pop .28s var(--ease); }
+  .template-dialog::backdrop { animation: fade .28s; }
+  .info, .error, .progress { animation: fade .3s; }
+  .panel-body { animation: slide .28s var(--ease); }
+  .pages li { animation: fade .3s; }
+  .canvas { animation: fade .35s; }
+
+  @keyframes rise { from { opacity: 0; transform: translateY(16px); } }
+  @keyframes pop { from { opacity: 0; transform: scale(.94); } }
+  @keyframes slide { from { opacity: 0; transform: translateX(-12px); } }
+  @keyframes fade { from { opacity: 0; } }
+  @keyframes travel { 0% { offset-distance: 0%; opacity: 0; } 8%, 52% { opacity: 1; } 60%, 100% { offset-distance: 100%; opacity: 0; } }
+}
+
+/* Opening a project: its card grows into the editor. */
+.stage { min-height: 100vh; min-height: 100dvh; background: var(--bg); view-transition-name: stage; }
+::view-transition-group(*) { animation-duration: .38s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .25s; }
+::view-transition-old(stage), ::view-transition-new(stage) { height: 100%; object-fit: cover; object-position: top; }
+
+/* Clears the dots from behind text, so it stays easy to read. */
+.empty p, .list-title, .dashboard footer { justify-self: start; width: fit-content; background: var(--bg); box-shadow: 0 0 10px 8px var(--bg); }

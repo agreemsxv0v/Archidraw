@@ -1,19 +1,51 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { FolderOpen, LayoutTemplate, Moon, MoreHorizontal, Plus, Sun } from 'lucide-react'
 import AccountButton, { EmailNotices } from './Account'
 import type { Theme } from './App'
 import { createProject, deleteClosedProject, listProjects, loadThumbs, updateProject, type NewPage, type Project } from './db'
+import Hero from './Hero'
+import { prefersStill } from './motion'
 import { requestSync, useSync } from './sync'
 import TemplateDialog from './TemplateDialog'
 import { Menu, messageOf, NameInput, pickFiles } from './ui'
 
 const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
-export default function Dashboard({ onOpen, theme, onToggleTheme }: {
-  onOpen: (id: string) => void
-  theme: Theme
-  onToggleTheme: () => void
-}) {
+const relative = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' })
+const day = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
+
+function ago(time: number) {
+  const minutes = Math.round((time - Date.now()) / 60_000)
+  if (minutes >= 0) return 'just now'
+  if (minutes > -60) return relative.format(minutes, 'minute')
+  if (minutes > -24 * 60) return relative.format(Math.round(minutes / 60), 'hour')
+  if (minutes > -7 * 24 * 60) return relative.format(Math.round(minutes / 60 / 24), 'day')
+  return day.format(time)
+}
+
+/** Dots like the ones on a drawing canvas, brighter around the pointer. */
+function Grid() {
+  const root = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (prefersStill() || !matchMedia('(hover: hover)').matches) return
+    let frame = 0
+    const follow = ({ clientX, clientY }: PointerEvent) => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        root.current?.style.setProperty('--x', `${clientX}px`)
+        root.current?.style.setProperty('--y', `${clientY}px`)
+      })
+    }
+    addEventListener('pointermove', follow, { passive: true })
+    return () => {
+      removeEventListener('pointermove', follow)
+      cancelAnimationFrame(frame)
+    }
+  }, [])
+  return <div className="grid" ref={root} aria-hidden="true" />
+}
+
+export default function Dashboard({ onOpen, theme, onToggleTheme }: { onOpen: (id: string) => void; theme: Theme; onToggleTheme: () => void }) {
   const [projects, setProjects] = useState<Project[]>()
   const [thumbs, setThumbs] = useState<Record<string, string | undefined>>({})
   const [renaming, setRenaming] = useState<string>()
@@ -69,24 +101,26 @@ export default function Dashboard({ onOpen, theme, onToggleTheme }: {
 
   return (
     <div className="dashboard">
+      <Grid />
       <header>
         <h1>
           <img src="/favicon.svg" alt="" width="32" height="32" /> Archidraw
         </h1>
         <div className="actions">
-          <button type="button" className="icon-button" onClick={onToggleTheme} aria-label={theme === 'dark' ? 'Use light theme' : 'Use dark theme'}>
-            {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-          </button>
-          <AccountButton />
-          <button type="button" className="button" onClick={openFile} disabled={busy}>
-            <FolderOpen size={16} /> Open project file
+          <button type="button" className="button primary" onClick={() => create()} disabled={busy}>
+            <Plus size={16} /> New project
           </button>
           <button type="button" className="button" onClick={() => setChoosing(true)} disabled={busy}>
             <LayoutTemplate size={16} /> Use a template
           </button>
-          <button type="button" className="button primary" onClick={() => create()} disabled={busy}>
-            <Plus size={16} /> New project
+          <button type="button" className="button" onClick={openFile} disabled={busy}>
+            <FolderOpen size={16} /> Open project file
           </button>
+          <span className="divider" />
+          <button type="button" className="icon-button" onClick={onToggleTheme} aria-label={theme === 'dark' ? 'Use light theme' : 'Use dark theme'}>
+            {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+          </button>
+          <AccountButton />
         </div>
       </header>
 
@@ -100,82 +134,115 @@ export default function Dashboard({ onOpen, theme, onToggleTheme }: {
         />
       )}
 
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
 
       <EmailNotices />
-      {sync.user && sync.phase === 'error' && <p className="error" role="alert">Some changes aren't in the cloud yet. {sync.message}</p>}
+      {sync.user && sync.phase === 'error' && (
+        <p className="error" role="alert">
+          Some changes aren't in the cloud yet. {sync.message}
+        </p>
+      )}
 
       <main>
         {projects?.length === 0 && (
           <div className="empty">
-            <h2>Draw your first diagram</h2>
-            <p>Start blank or from a template, or bring in images and PDFs and draw on top of them.</p>
-            <button type="button" className="button primary" onClick={() => create()} disabled={busy}>
-              <Plus size={16} /> New project
-            </button>
+            <div className="empty-text">
+              <h2>Draw your first diagram</h2>
+              <p>Start blank or from a template, or bring in images and PDFs and draw on top of them.</p>
+              <div className="empty-actions">
+                <button type="button" className="button primary large" onClick={() => create()} disabled={busy}>
+                  <Plus size={18} /> New project
+                </button>
+                <button type="button" className="button large" onClick={() => setChoosing(true)} disabled={busy}>
+                  <LayoutTemplate size={18} /> Browse templates
+                </button>
+              </div>
+            </div>
+            <Hero />
           </div>
         )}
         {!!projects?.length && (
-          <ul className="projects">
-            {projects.map((project) => {
-              const thumb = project.pages[0] && thumbs[project.pages[0].id]
-              return (
-                <li key={project.id}>
-                  <button type="button" className="cover" onClick={() => onOpen(project.id)} aria-label={`Open ${project.name}`}>
-                    {thumb ? <img src={thumb} alt="" /> : <span>Empty page</span>}
-                  </button>
-                  <div className="caption">
-                    <div>
-                      {renaming === project.id ? (
-                        <NameInput
-                          value={project.name}
-                          label="Project name"
-                          onDone={(name) => {
-                            setRenaming(undefined)
-                            if (name) attempt(async () => {
-                              await updateProject(project.id, (p) => ({ ...p, name }))
-                              await refresh()
-                            })
-                          }}
-                        />
-                      ) : (
-                        <strong title={project.name}>{project.name}</strong>
-                      )}
-                      <small>
-                        {project.pages.length} {project.pages.length === 1 ? 'page' : 'pages'}, edited {when.format(project.updatedAt)}
-                      </small>
-                    </div>
-                    <Menu
-                      label={`Actions for ${project.name}`}
-                      className="icon-button"
-                      items={[
-                        { label: 'Rename', run: () => setRenaming(project.id) },
-                        {
-                          label: 'Delete',
-                          danger: true,
-                          run: () => {
-                            if (confirm(`Delete "${project.name}" and all its pages? This can't be undone.`)) {
-                              attempt(async () => {
-                                await deleteClosedProject(project)
-                                await refresh()
-                              })
-                            }
-                          },
-                        },
-                      ]}
+          <>
+            <h2 className="list-title">
+              Your projects <span>{projects.length}</span>
+            </h2>
+            <ul className="projects">
+              {projects.map((project, i) => {
+                const thumb = project.pages[0] && thumbs[project.pages[0].id]
+                return (
+                  <li key={project.id} style={{ animationDelay: `${Math.min(i, 12) * 45}ms` }}>
+                    <button
+                      type="button"
+                      className="cover"
+                      onClick={(e) => {
+                        // Lets the card grow into the editor.
+                        e.currentTarget.style.viewTransitionName = 'stage'
+                        onOpen(project.id)
+                      }}
+                      aria-label={`Open ${project.name}`}
                     >
-                      <MoreHorizontal size={18} />
-                    </Menu>
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
+                      {thumb ? <img src={thumb} alt="" /> : <span>Empty page</span>}
+                    </button>
+                    <div className="caption">
+                      <div>
+                        {renaming === project.id ? (
+                          <NameInput
+                            value={project.name}
+                            label="Project name"
+                            onDone={(name) => {
+                              setRenaming(undefined)
+                              if (name)
+                                attempt(async () => {
+                                  await updateProject(project.id, (p) => ({ ...p, name }))
+                                  await refresh()
+                                })
+                            }}
+                          />
+                        ) : (
+                          <strong title={project.name}>{project.name}</strong>
+                        )}
+                        <small title={`Edited ${when.format(project.updatedAt)}`}>
+                          {project.pages.length} {project.pages.length === 1 ? 'page' : 'pages'}, edited {ago(project.updatedAt)}
+                        </small>
+                      </div>
+                      <Menu
+                        label={`Actions for ${project.name}`}
+                        className="icon-button"
+                        items={[
+                          { label: 'Rename', run: () => setRenaming(project.id) },
+                          {
+                            label: 'Delete',
+                            danger: true,
+                            run: () => {
+                              if (confirm(`Delete "${project.name}" and all its pages? This can't be undone.`)) {
+                                attempt(async () => {
+                                  await deleteClosedProject(project)
+                                  await refresh()
+                                })
+                              }
+                            },
+                          },
+                        ]}
+                      >
+                        <MoreHorizontal size={18} />
+                      </Menu>
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          </>
         )}
       </main>
-      <footer>{sync.user
-        ? 'Projects are saved in this browser and in your account.'
-        : 'Projects are saved in this browser only. Log in to keep them in your account, or export a project file to back one up.'}</footer>
+      <footer>
+        {sync.user
+          ? 'Projects are saved in this browser and in your account.'
+          : 'Projects are saved in this browser only. Log in to keep them in your account, or export a project file to back one up.'}
+      </footer>
     </div>
   )
 }

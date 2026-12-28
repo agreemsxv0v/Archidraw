@@ -1,6 +1,7 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Dashboard from './Dashboard'
 import type { EditorHandle } from './Editor'
+import { blend } from './motion'
 import { startSync } from './sync'
 
 // The editor is large, so the project list doesn't wait for it.
@@ -37,21 +38,23 @@ export default function App() {
     return () => removeEventListener('popstate', onPop)
   }, [projectId])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme
     localStorage.setItem('archidraw-theme', theme)
   }, [theme])
 
   const open = (id: string | null) => {
     history.pushState(null, '', id ? `?project=${id}` : location.pathname)
-    setProjectId(id)
+    blend(() => setProjectId(id))
   }
-  const toggleTheme = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))
+  const toggleTheme = () => blend(() => setTheme((t) => (t === 'dark' ? 'light' : 'dark')))
 
   if (!projectId) return <Dashboard onOpen={open} theme={theme} onToggleTheme={toggleTheme} />
   return (
-    <Suspense fallback={<p className="notice">Opening project…</p>}>
-      <Editor key={projectId} ref={editor} projectId={projectId} onExit={() => open(null)} theme={theme} onToggleTheme={toggleTheme} />
-    </Suspense>
+    <div className="stage">
+      <Suspense fallback={<p className="notice">Opening project…</p>}>
+        <Editor key={projectId} ref={editor} projectId={projectId} onExit={() => open(null)} theme={theme} onToggleTheme={toggleTheme} />
+      </Suspense>
+    </div>
   )
 }
