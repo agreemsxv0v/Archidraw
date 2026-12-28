@@ -1,0 +1,29 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "routes": [
+    {
+      "src": "^/api/(.*)$",
+      "dest": "https://archidraw-api.onrender.com/api/$1",
+      "headers": { "x-vercel-enable-rewrite-caching": "0" },
+      "transforms": [
+        { "type": "request.headers", "op": "set", "target": { "key": "x-proxy-secret" }, "args": "$PROXY_SECRET", "env": ["PROXY_SECRET"] },
+        { "type": "request.headers", "op": "delete", "target": { "key": "x-client-ip" } }
+      ]
+    },
+    {
+      "src": "/(.*)",
+      "headers": {
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "strict-origin-when-cross-origin"
+      },
+      "continue": true
+    },
+    {
+      "src": "/assets/(.*)",
+      "headers": { "Cache-Control": "public, max-age=31536000, immutable" },
+      "continue": true
+    }
+  ]
+}

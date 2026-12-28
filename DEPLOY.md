@@ -53,6 +53,17 @@ If it doesn't start, the service's log says which setting is missing.
 3. Deploy, and note the address you get.
 4. In the Worker's **Settings > Variables and Secrets**, add `PROXY_SECRET` with the value from Render, as type **Secret**. Until then the site works, but logging in doesn't.
 
+### Or Vercel
+
+Often faster than Cloudflare's free plan in India. Its free plan is for personal, non-commercial projects only.
+
+1. If your Render address isn't `https://archidraw-api.onrender.com`, change it in `frontend/vercel.json` and push it.
+2. Import this repo in Vercel, with `frontend` as the **Root Directory**. The other build settings are found automatically.
+3. Before deploying, add the environment variable `PROXY_SECRET` with the value from Render, for **Production**.
+4. Deploy, and note the address you get.
+
+To run both sites for a while, list both addresses in `ALLOWED_ORIGINS`, the main one first. Projects that were never synced stay in the browser under the old address.
+
 ## 6. Connect the two
 
 1. Change `ALLOWED_ORIGINS` on Render to match the site's address exactly: `https`, no slash at the end.
@@ -68,4 +79,4 @@ From then on, every push to `main` updates both the site and the backend.
 - Limits are in `backend/app/config.py`: 200 MB per user, 100 new accounts a day. Any of them can be changed with an environment variable on Render, such as `MAX_SIGNUPS_PER_DAY`.
 - Links in emails lead to the first address in `ALLOWED_ORIGINS`.
 - The free Brevo plan sends 300 emails a day; the backend stops at 250.
-- To change `PROXY_SECRET`, change it on both Render and Cloudflare.
+- To change `PROXY_SECRET`, change it on Render and wherever the site is hosted, then redeploy both.

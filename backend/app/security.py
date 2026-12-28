@@ -82,7 +82,10 @@ email_total_limiter = Limiter(limit=250, minutes=24 * 60)
 
 def client_ip(request: Request) -> str:
     """Who is calling. The proxy says, and only it can, as it must also send the secret."""
-    ip = request.headers.get("x-client-ip", "") if settings.proxy_secret else request.client.host
+    ip = request.client.host
+    if settings.proxy_secret:
+        # Cloudflare's proxy sends the first. Vercel sends the second, starting with the visitor, and removes the first.
+        ip = request.headers.get("x-client-ip") or request.headers.get("x-forwarded-for", "").split(",")[0].strip()
     try:
         address = ipaddress.ip_address(ip)
     except ValueError:
