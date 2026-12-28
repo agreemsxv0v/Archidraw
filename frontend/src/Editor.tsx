@@ -75,7 +75,7 @@ function Workspace({ ref, initialProject, onExit, theme, onToggleTheme }: Props 
   const [project, setProject] = useState(initialProject)
   const [activeId, setActiveId] = useState(initialProject.pages[0].id)
   const [thumbs, setThumbs] = useState<Record<string, string | undefined>>({})
-  const [panel, setPanel] = useState<'pages' | 'icons' | null>(() => (innerWidth < 760 ? null : 'pages'))
+  const [panel, setPanel] = useState<'pages' | 'icons' | null>(() => (innerWidth < 760 || innerHeight < 500 ? null : 'pages'))
   const [status, setStatus] = useState<SaveStatus>({ state: 'saved' })
   const [renaming, setRenaming] = useState(false)
   const [choosing, setChoosing] = useState(false)
