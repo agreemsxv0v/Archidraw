@@ -84,8 +84,8 @@ def client_ip(request: Request) -> str:
     """Who is calling. The proxy says, and only it can, as it must also send the secret."""
     ip = request.client.host
     if settings.proxy_secret:
-        # Cloudflare's proxy sends the first. Vercel sends the second, starting with the visitor, and removes the first.
-        ip = request.headers.get("x-client-ip") or request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+        # Vercel puts the visitor first, whatever they sent themselves. The servers in between follow.
+        ip = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
     try:
         address = ipaddress.ip_address(ip)
     except ValueError:

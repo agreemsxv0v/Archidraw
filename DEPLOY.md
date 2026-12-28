@@ -1,9 +1,9 @@
 # Putting Archidraw online
 
-Everything here fits in free plans. Passwords and keys go only into the Render and Cloudflare dashboards: never into a file in this repo, an issue or a chat.
+Everything here fits in free plans. Passwords and keys go only into the Render and Vercel dashboards: never into a file in this repo, an issue or a chat.
 
-    Browser -> Cloudflare Worker (site, and /api proxy) -> Render (FastAPI) -> Neon (PostgreSQL)
-                                                                            -> Cloudflare R2 (images)
+    Browser -> Vercel (site, and /api proxy) -> Render (FastAPI) -> Neon (PostgreSQL)
+                                                                 -> Cloudflare R2 (images)
 
 Menu names on these sites may differ a little from what is written here.
 
@@ -35,34 +35,20 @@ Used for password reset and email confirmation. You can skip this at first and a
 
 1. Create an account at https://render.com and connect GitHub.
 2. Choose **New > Blueprint** and pick this repo. Render reads `render.yaml` and asks for the values above.
-3. For `ALLOWED_ORIGINS`, enter `["https://archidraw.<your name>.workers.dev"]`. You will correct it in step 6, when you know the exact address.
+3. For `ALLOWED_ORIGINS`, enter `["https://<your site>.vercel.app"]`. You will correct it in step 6, when you know the exact address.
 4. When it is live, open `https://<your service>.onrender.com/api/health`. It should say `{"status":"ok"}`.
 5. Under the service's **Environment**, copy the generated `PROXY_SECRET`.
 
 If it doesn't start, the service's log says which setting is missing.
 
-## 5. Cloudflare Workers: the site
+## 5. Vercel: the site
 
-1. If your Render address isn't `https://archidraw-api.onrender.com`, change `BACKEND_URL` in `frontend/wrangler.jsonc` and push it.
-2. Under **Workers & Pages**, create an application from this repo:
-   - Project name: `archidraw`, the same as `name` in `frontend/wrangler.jsonc`
-   - Build command: `npm run build`
-   - Deploy command: `npx wrangler deploy`
-   - Path (under Advanced settings): `/frontend`
-   - Preview builds: off
-3. Deploy, and note the address you get.
-4. In the Worker's **Settings > Variables and Secrets**, add `PROXY_SECRET` with the value from Render, as type **Secret**. Until then the site works, but logging in doesn't.
-
-### Or Vercel
-
-Often faster than Cloudflare's free plan in India. Its free plan is for personal, non-commercial projects only.
+The free plan is for personal, non-commercial projects only.
 
 1. If your Render address isn't `https://archidraw-api.onrender.com`, change it in `frontend/vercel.json` and push it.
 2. Import this repo in Vercel, with `frontend` as the **Root Directory**. The other build settings are found automatically.
 3. Before deploying, add the environment variable `PROXY_SECRET` with the value from Render, for **Production**.
 4. Deploy, and note the address you get.
-
-To run both sites for a while, list both addresses in `ALLOWED_ORIGINS`, the main one first. Projects that were never synced stay in the browser under the old address.
 
 ## 6. Connect the two
 
@@ -79,4 +65,5 @@ From then on, every push to `main` updates both the site and the backend.
 - Limits are in `backend/app/config.py`: 200 MB per user, 100 new accounts a day. Any of them can be changed with an environment variable on Render, such as `MAX_SIGNUPS_PER_DAY`.
 - Links in emails lead to the first address in `ALLOWED_ORIGINS`.
 - The free Brevo plan sends 300 emails a day; the backend stops at 250.
-- To change `PROXY_SECRET`, change it on Render and wherever the site is hosted, then redeploy both.
+- Projects that were never synced stay in the browser under the site's address, so sync them before changing it.
+- To change `PROXY_SECRET`, change it on both Render and Vercel, then redeploy the site.

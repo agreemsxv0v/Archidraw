@@ -26,6 +26,3 @@ dist-ssr
 # Copied from node_modules by scripts/copy-assets.mjs
 public/vendor
 
-# Cloudflare tools
-.wrangler
-.dev.vars*

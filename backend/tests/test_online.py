@@ -67,20 +67,10 @@ def test_signups_are_limited_per_visitor(browser, monkeypatch):
     monkeypatch.setattr(settings, "proxy_secret", "hush")
     client = browser()
     secret = {"X-Proxy-Secret": "hush"}
-    # Addresses in one IPv6 block are the same visitor.
-    codes = [signup(client, n, **secret, **{"X-Client-IP": f"2001:db8::{n + 1:x}"}) for n in range(11)]
+    # Addresses in one IPv6 block are the same visitor, whichever servers come after it.
+    codes = [signup(client, n, **secret, **{"X-Forwarded-For": f"2001:db8::{n + 1:x}, 10.0.0.{n}"}) for n in range(11)]
     assert codes == [201] * 10 + [429]
-    assert signup(client, 12, **secret, **{"X-Client-IP": "203.0.113.9"}) == 201
-
-
-def test_visitors_are_told_apart_behind_vercel(browser, monkeypatch):
-    monkeypatch.setattr(settings, "proxy_secret", "hush")
-    client = browser()
-    secret = {"X-Proxy-Secret": "hush"}
-    # The servers after the visitor's address can change from one request to the next.
-    codes = [signup(client, n, **secret, **{"X-Forwarded-For": f"203.0.113.7, 10.0.0.{n}"}) for n in range(11)]
-    assert codes == [201] * 10 + [429]
-    assert signup(client, 12, **secret, **{"X-Forwarded-For": "203.0.113.8, 10.0.0.1"}) == 201
+    assert signup(client, 12, **secret, **{"X-Forwarded-For": "203.0.113.9, 10.0.0.1"}) == 201
 
 
 def test_signups_are_limited_per_day(browser, monkeypatch):
