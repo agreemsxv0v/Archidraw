@@ -1,0 +1,16 @@
+# PostgreSQL for development. It only accepts connections from this computer.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: archidraw
+      POSTGRES_PASSWORD: archidraw
+      POSTGRES_DB: archidraw
+    ports: ['127.0.0.1:5432:5432']
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck:
+      test: pg_isready -U archidraw
+      interval: 2s
+      retries: 30
+volumes:
+  db:
