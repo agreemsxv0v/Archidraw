@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, type DragEvent, type Ref } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type DragEvent, type Ref, type TouchEvent } from 'react'
 import {
   CaptureUpdateAction, Excalidraw, MainMenu, useHandleLibrary, viewportCoordsToSceneCoords,
 } from '@excalidraw/excalidraw'
@@ -42,6 +42,7 @@ export default function Canvas({ ref, projectId, pageId, theme, onStatus, onThum
   const [loadError, setLoadError] = useState<string>()
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null)
   const wrapper = useRef<HTMLDivElement>(null)
+  const boxBefore = useRef<HTMLTextAreaElement | null>(undefined)
 
   const pending = useRef<PageContent>(undefined)
   const saveTimer = useRef<number>(undefined)
@@ -232,6 +233,24 @@ export default function Canvas({ ref, projectId, pageId, theme, onStatus, onThum
     void loadLabelFont().then(() => insert(placeNode(choice, x, y)))
   }
 
+  const textBox = () => wrapper.current?.querySelector<HTMLTextAreaElement>('textarea.excalidraw-wysiwyg')
+
+  /**
+   * iPhones only open the keyboard for a box focused as a finger lifts. Excalidraw focuses its text box
+   * as the finger lands, so focus it again.
+   */
+  const openKeyboard = (event: TouchEvent) => {
+    const box = textBox()
+    // A box that was already open is being left, not opened.
+    if (!box || box === boxBefore.current || !(event.target instanceof HTMLCanvasElement)) return
+    // Leaving the box normally ends the editing.
+    const { onblur } = box
+    box.onblur = null
+    box.blur()
+    box.focus()
+    box.onblur = onblur
+  }
+
   if (loadError) return <p className="notice" role="alert">This page couldn't be opened. {loadError}</p>
   if (!initial) return <p className="notice">Opening page…</p>
 
@@ -239,6 +258,8 @@ export default function Canvas({ ref, projectId, pageId, theme, onStatus, onThum
     <div
       className="canvas"
       ref={wrapper}
+      onPointerDownCapture={() => (boxBefore.current = textBox())}
+      onTouchEndCapture={openKeyboard}
       onDropCapture={onDrop}
       onDragOverCapture={(e) => e.dataTransfer.types.includes(ICON_DRAG_TYPE) && e.preventDefault()}
     >
