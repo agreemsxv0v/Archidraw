@@ -41,6 +41,14 @@ def test_signup_login_logout(browser, ann):
     assert ann.get("/api/auth/me").status_code == 200
 
 
+def test_name_is_kept(browser):
+    client = browser()
+    body = {"name": "  अनु Sharma ", "email": "anu@example.com", "password": PASSWORD}
+    assert client.post("/api/auth/signup", json=body).json()["name"] == "अनु Sharma"
+    assert client.get("/api/auth/me").json()["name"] == "अनु Sharma"
+    assert login(browser(), email="anu@example.com").json()["name"] == "अनु Sharma"
+
+
 def test_cookie_is_protected(browser, ann):
     cookie = login(browser()).headers["set-cookie"].lower()
     assert "httponly" in cookie and "secure" in cookie and "samesite=lax" in cookie
@@ -60,11 +68,17 @@ def test_expired_session(ann):
 
 
 def test_bad_signups(browser, ann):
-    def signup(email, password=PASSWORD):
-        return browser().post("/api/auth/signup", json={"email": email, "password": password})
+    def signup(email, password=PASSWORD, name="New"):
+        body = {"name": name, "email": email, "password": password}
+        return browser().post("/api/auth/signup", json=body)
 
     assert signup("Ann@example.com").status_code == 409
-    assert signup("not-an-email").status_code == 422
+    bad_email = signup("a@b")
+    assert (bad_email.status_code, bad_email.json()["detail"]) == (422, "Please enter a valid email address.")
+    for name in ("   ", "x" * 121):
+        no_name = signup("new@example.com", name=name)
+        assert no_name.status_code == 422
+        assert "enter a name" in no_name.json()["detail"]
     short = signup("new@example.com", "hunter2")
     assert short.status_code == 422
     assert "hunter2" not in short.text

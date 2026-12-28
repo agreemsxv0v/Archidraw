@@ -1,7 +1,7 @@
 import type { BinaryFileData } from '@excalidraw/excalidraw/types'
 import type { PageMeta, PageContent, View } from './db'
 
-export type User = { id: string; email: string }
+export type User = { id: string; email: string; name: string; confirm_email: boolean }
 export type RemotePage = PageMeta & { version: number }
 export type RemoteProject = {
   id: string
@@ -69,7 +69,13 @@ const toDataUrl = (blob: Blob) =>
 export const api = {
   me: () => json<User>('GET', '/auth/me'),
   login: (email: string, password: string) => json<User>('POST', '/auth/login', { email, password }),
-  signup: (email: string, password: string) => json<User>('POST', '/auth/signup', { email, password }),
+  signup: (name: string, email: string, password: string) => json<User>('POST', '/auth/signup', { name, email, password }),
+  /** Sends an email with a link, if the address has an account. */
+  forgot: (email: string) => request('POST', '/auth/forgot', JSON.stringify({ email })),
+  reset: (token: string, password: string) => json<User>('POST', '/auth/reset', { token, password }),
+  /** Sends the confirmation email again, to a corrected address if one is given. */
+  sendConfirmation: (email?: string) => json<User>('POST', '/auth/confirm/send', { email }),
+  confirm: (token: string) => request('POST', '/auth/confirm', JSON.stringify({ token })),
   logout: () => request('POST', '/auth/logout'),
 
   listProjects: () => json<RemoteProject[]>('GET', '/projects'),

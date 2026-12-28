@@ -31,6 +31,25 @@ class Login(BaseModel):
 
 
 class Signup(Login):
+    name: Name
+    password: str = Field(min_length=10, max_length=200)
+
+
+class Forgot(BaseModel):
+    email: Email
+
+
+class SendConfirmation(BaseModel):
+    """`email` replaces a mistyped address."""
+
+    email: Email | None = None
+
+
+class Token(BaseModel):
+    token: str = Field(max_length=100)
+
+
+class Reset(Token):
     password: str = Field(min_length=10, max_length=200)
 
 
@@ -41,6 +60,9 @@ class Out(BaseModel):
 class UserOut(Out):
     id: UUID
     email: str
+    name: str
+    # Whether to ask for the email address to be confirmed.
+    confirm_email: bool
 
 
 class PageIn(BaseModel):

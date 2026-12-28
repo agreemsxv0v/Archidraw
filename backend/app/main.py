@@ -1,3 +1,5 @@
+import secrets
+
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -39,7 +41,11 @@ app.add_middleware(LimitBody)
 
 @app.middleware("http")
 async def protect(request: Request, call_next):
-    """Stops other websites from changing data with a visitor's login."""
+    """Refuses requests that skip our proxy, and changes requested by other websites."""
+    if settings.proxy_secret and request.url.path != "/api/health":
+        given = request.headers.get("x-proxy-secret", "")
+        if not secrets.compare_digest(given.encode(), settings.proxy_secret.encode()):
+            return JSONResponse({"detail": "Please use the website."}, 403)
     origin = request.headers.get("origin")
     if request.method not in ("GET", "HEAD", "OPTIONS") and origin and origin not in settings.allowed_origins:
         return JSONResponse({"detail": "Requests from this site aren't allowed."}, 403)
@@ -53,7 +59,12 @@ async def protect(request: Request, call_next):
 async def invalid(_: Request, error: RequestValidationError):
     # Leaves out the submitted values, which FastAPI would send back, passwords included.
     problems = [{"field": ".".join(map(str, e["loc"][1:])), "message": e["msg"]} for e in error.errors()]
-    return JSONResponse({"detail": "Some of the data isn't valid.", "problems": problems}, 422)
+    messages = {
+        "email": "Please enter a valid email address.",
+        "name": "Please enter a name, up to 120 characters.",
+    }
+    detail = next((messages[p["field"]] for p in problems if p["field"] in messages), None)
+    return JSONResponse({"detail": detail or "Some of the data isn't valid.", "problems": problems}, 422)
 
 
 app.include_router(auth.router)

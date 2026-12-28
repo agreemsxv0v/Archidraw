@@ -15,10 +15,10 @@ from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
+from app import security  # noqa: E402  # noqa: E402
 from app.db import SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import User  # noqa: E402
-from app.security import login_limiter  # noqa: E402
 
 PASSWORD = "correct horse battery"
 
@@ -36,7 +36,9 @@ def database():
 @pytest.fixture(autouse=True)
 def clean():
     yield
-    login_limiter.clear()
+    for limiter in vars(security).values():
+        if isinstance(limiter, security.Limiter):
+            limiter.clear()
     with SessionLocal() as db:
         db.query(User).delete()  # Everything else belongs to a user.
         db.commit()
@@ -52,7 +54,12 @@ def browser():
 def signed_up(browser):
     def make(email):
         client = browser()
-        assert client.post("/api/auth/signup", json={"email": email, "password": PASSWORD}).status_code == 201
+        assert (
+            client.post(
+                "/api/auth/signup", json={"name": "Someone", "email": email, "password": PASSWORD}
+            ).status_code
+            == 201
+        )
         return client
 
     return make

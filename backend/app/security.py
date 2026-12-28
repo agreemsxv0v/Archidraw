@@ -1,4 +1,5 @@
 import hashlib
+import ipaddress
 import secrets
 import threading
 import time
@@ -7,12 +8,12 @@ from typing import Annotated
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
-from fastapi import Cookie, Depends, HTTPException, Response
+from fastapi import Cookie, Depends, HTTPException, Request, Response
 from sqlalchemy import delete, func, select
 
 from .config import settings
 from .db import Db
-from .models import LoginSession, User
+from .models import EmailToken, LoginSession, User
 
 COOKIE = "archidraw_session"
 
@@ -39,36 +40,58 @@ def check_password(user: User | None, password: str) -> bool:
     return user is not None
 
 
-class LoginLimiter:
-    """Slows down password guessing. Kept in memory, which is enough for a single server."""
+class Limiter:
+    """Allows `limit` attempts per key in `minutes`. In memory, which is enough for a single server."""
 
-    WINDOW = 15 * 60
-    LIMIT = 10
-
-    def __init__(self):
+    def __init__(self, limit: int, minutes: int):
+        self.limit = limit
+        self.minutes = minutes
         self._attempts: dict[str, list[float]] = {}
         self._lock = threading.Lock()
 
-    def hit(self, email: str) -> None:
+    def hit(self, key: str) -> None:
         """Counts an attempt before it is checked, so parallel guesses can't slip through."""
         now = time.monotonic()
+        window = self.minutes * 60
         with self._lock:
             if len(self._attempts) > 10_000:
-                self._attempts = {k: v for k, v in self._attempts.items() if now - v[-1] < self.WINDOW}
-            recent = [t for t in self._attempts.get(email, []) if now - t < self.WINDOW]
-            if len(recent) >= self.LIMIT:
-                raise HTTPException(429, "Too many attempts. Try again in 15 minutes.")
-            self._attempts[email] = [*recent, now]
+                self._attempts = {k: v for k, v in self._attempts.items() if now - v[-1] < window}
+            recent = [t for t in self._attempts.get(key, []) if now - t < window]
+            if len(recent) >= self.limit:
+                when = f"in {self.minutes} minutes" if self.minutes <= 60 else "tomorrow"
+                raise HTTPException(429, f"Too many attempts. Try again {when}.")
+            self._attempts[key] = [*recent, now]
 
-    def clear(self, email: str | None = None) -> None:
+    def clear(self, key: str | None = None) -> None:
         with self._lock:
-            if email is None:
+            if key is None:
                 self._attempts.clear()
             else:
-                self._attempts.pop(email, None)
+                self._attempts.pop(key, None)
 
 
-login_limiter = LoginLimiter()
+# Guessing one account's password, trying many accounts, and creating accounts in bulk.
+login_limiter = Limiter(limit=10, minutes=15)
+login_ip_limiter = Limiter(limit=50, minutes=15)
+signup_limiter = Limiter(limit=10, minutes=60)
+# Emails to one address, asked for by one visitor, and in total (Brevo's free plan sends 300 a day).
+email_address_limiter = Limiter(limit=3, minutes=60)
+email_ip_limiter = Limiter(limit=10, minutes=60)
+email_total_limiter = Limiter(limit=250, minutes=24 * 60)
+
+
+def client_ip(request: Request) -> str:
+    """Who is calling. The proxy says, and only it can, as it must also send the secret."""
+    ip = request.headers.get("x-client-ip", "") if settings.proxy_secret else request.client.host
+    try:
+        address = ipaddress.ip_address(ip)
+    except ValueError:
+        return "unknown"
+    # One IPv6 connection comes with a whole block of addresses.
+    return str(ipaddress.ip_network(f"{ip}/64", strict=False)) if address.version == 6 else ip
+
+
+ClientIp = Annotated[str, Depends(client_ip)]
 
 
 def _digest(token: str) -> str:
@@ -98,6 +121,29 @@ def end_session(db: Db, token: str | None, response: Response) -> None:
         db.execute(delete(LoginSession).where(LoginSession.token_hash == _digest(token)))
         db.commit()
     response.delete_cookie(COOKIE, httponly=True, secure=settings.cookie_secure, samesite="lax")
+
+
+def make_email_token(db: Db, user: User, purpose: str, lifetime: timedelta) -> str:
+    db.execute(delete(EmailToken).where(EmailToken.user_id == user.id, EmailToken.expires_at < func.now()))
+    token = secrets.token_urlsafe(32)
+    expires_at = datetime.now(UTC) + lifetime
+    db.add(EmailToken(token_hash=_digest(token), user_id=user.id, purpose=purpose, expires_at=expires_at))
+    return token
+
+
+def use_email_token(db: Db, token: str, purpose: str) -> User:
+    user_id = db.scalar(
+        delete(EmailToken)
+        .where(
+            EmailToken.token_hash == _digest(token),
+            EmailToken.purpose == purpose,
+            EmailToken.expires_at > func.now(),
+        )
+        .returning(EmailToken.user_id)
+    )
+    if not user_id:
+        raise HTTPException(400, "This link has expired or was already used.")
+    return db.get_one(User, user_id)
 
 
 SessionToken = Annotated[str | None, Cookie(alias=COOKIE)]

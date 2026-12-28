@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, Request, Response
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
@@ -20,7 +20,7 @@ from ..db import Db
 from ..models import Page, Project, StoredFile, User
 from ..schemas import ProjectIn, ProjectOut, SceneIn, SceneSaved
 from ..security import CurrentUser, current_user
-from ..storage import storage
+from ..storage import discard, storage
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
 
@@ -93,7 +93,9 @@ def get_project(project_id: UUID, user: CurrentUser, db: Db) -> ProjectOut:
 
 
 @router.put("/{project_id}")
-def save_project(project_id: UUID, body: ProjectIn, user: CurrentUser, db: Db) -> ProjectOut:
+def save_project(
+    project_id: UUID, body: ProjectIn, user: CurrentUser, db: Db, after: BackgroundTasks
+) -> ProjectOut:
     """Creates a project, or replaces its name and page list. Pages left out are deleted."""
     if body.base_version == 0:
         lock_user(db, user)
@@ -125,17 +127,17 @@ def save_project(project_id: UUID, body: ProjectIn, user: CurrentUser, db: Db) -
         raise CONFLICT from None
     unused = drop_unused_files(db, project_id)
     db.commit()
-    storage.delete(unused)
+    after.add_task(discard, unused)
     return ProjectOut.model_validate(project)
 
 
 @router.delete("/{project_id}", status_code=204)
-def delete_project(project_id: UUID, user: CurrentUser, db: Db) -> None:
+def delete_project(project_id: UUID, user: CurrentUser, db: Db, after: BackgroundTasks) -> None:
     project = own_project(db, user, project_id, lock=True)
     keys = list(db.scalars(select(StoredFile.key).where(StoredFile.project_id == project_id)))
     db.delete(project)
     db.commit()
-    storage.delete(keys)
+    after.add_task(discard, keys)
 
 
 @router.get("/{project_id}/pages/{page_id}")
@@ -150,7 +152,9 @@ def get_page(project_id: UUID, page_id: UUID, user: CurrentUser, db: Db) -> Resp
 
 
 @router.put("/{project_id}/pages/{page_id}")
-def save_page(project_id: UUID, page_id: UUID, body: SceneIn, user: CurrentUser, db: Db) -> SceneSaved:
+def save_page(
+    project_id: UUID, page_id: UUID, body: SceneIn, user: CurrentUser, db: Db, after: BackgroundTasks
+) -> SceneSaved:
     try:
         scene = json.dumps({"elements": body.elements, "view": body.view}, allow_nan=False)
     except ValueError:
@@ -184,7 +188,7 @@ def save_page(project_id: UUID, page_id: UUID, body: SceneIn, user: CurrentUser,
     unused = drop_unused_files(db, project_id)
     stored = set(db.scalars(select(StoredFile.id).where(StoredFile.project_id == project_id)))
     db.commit()
-    storage.delete(unused)
+    after.add_task(discard, unused)
     return SceneSaved(version=page.version, missing_files=sorted(file_ids - stored))
 
 
@@ -217,13 +221,16 @@ def save_file(
     if db.get(StoredFile, (project_id, file_id)):
         return
     check_space(db, user, len(data))
+    stored = db.scalar(select(func.coalesce(func.sum(StoredFile.size), 0)))
+    if stored + len(data) > settings.max_total_file_bytes:
+        raise HTTPException(413, "Archidraw's image storage is full. Your images are still in this browser.")
     key = uuid4().hex
     storage.put(key, data)
     try:
         db.add(StoredFile(project_id=project_id, id=file_id, key=key, mime_type=mime_type, size=len(data)))
         db.commit()
     except Exception:
-        storage.delete([key])
+        discard([key])
         raise
 
 

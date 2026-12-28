@@ -479,7 +479,9 @@ async function changeUser(change: () => Promise<User | null>) {
 }
 
 export const login = (email: string, password: string) => changeUser(() => api.login(email, password))
-export const signup = (email: string, password: string) => changeUser(() => api.signup(email, password))
+export const signup = (name: string, email: string, password: string) => changeUser(() => api.signup(name, email, password))
+export const resetPassword = (token: string, password: string) => changeUser(() => api.reset(token, password))
+export const sendConfirmation = async (email?: string) => update({ user: await api.sendConfirmation(email) })
 export const logout = () => changeUser(() => api.logout().then(() => null))
 
 /** Begins listening for reasons to sync. Returns a function that stops it. */

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { FolderOpen, LayoutTemplate, Moon, MoreHorizontal, Plus, Sun } from 'lucide-react'
-import AccountButton from './Account'
+import AccountButton, { EmailNotices } from './Account'
 import type { Theme } from './App'
 import { createProject, deleteClosedProject, listProjects, loadThumbs, updateProject, type NewPage, type Project } from './db'
 import { requestSync, useSync } from './sync'
@@ -102,6 +102,7 @@ export default function Dashboard({ onOpen, theme, onToggleTheme }: {
 
       {error && <p className="error" role="alert">{error}</p>}
 
+      <EmailNotices />
       {sync.user && sync.phase === 'error' && <p className="error" role="alert">Some changes aren't in the cloud yet. {sync.message}</p>}
 
       <main>

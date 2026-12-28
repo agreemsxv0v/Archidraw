@@ -24,7 +24,10 @@ class User(Base):
     __tablename__ = "users"
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     email: Mapped[str] = mapped_column(String(320), unique=True)
+    # Empty for accounts made before names were asked for.
+    name: Mapped[str] = mapped_column(String(120), server_default="")
     password_hash: Mapped[str]
+    email_confirmed_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
@@ -33,6 +36,16 @@ class LoginSession(Base):
     # Only a hash is stored, so a leaked database can't be used to log in.
     token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    expires_at: Mapped[datetime]
+
+
+class EmailToken(Base):
+    """A link sent by email. It works once, and only for its purpose."""
+
+    __tablename__ = "email_tokens"
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    purpose: Mapped[str] = mapped_column(String(16))
     expires_at: Mapped[datetime]
 
 

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Cloud, CloudOff, UserRound, X } from 'lucide-react'
-import { login, logout, requestSync, signup, useSync, type SyncState } from './sync'
-import { Menu, messageOf } from './ui'
+import { api } from './api'
+import { login, logout, requestSync, resetPassword, sendConfirmation, signup, useSync, type SyncState } from './sync'
+import { Menu, messageOf, NameInput } from './ui'
 
 const LABELS: Record<SyncState['phase'], string> = {
   idle: 'Synced',
@@ -28,7 +29,7 @@ export default function AccountButton() {
   }
   return (
     <Menu
-      label={`Account: ${user.email}`}
+      label={`Account: ${user.name || user.email}`}
       className="button"
       items={[
         { label: 'Sync now', hint: error ?? user.email, run: () => requestSync() },
@@ -52,34 +53,154 @@ export function SyncStatus({ projectId }: { projectId: string }) {
   const { user, phase, message, waiting } = useSync()
   if (!user) return null
   const text = waiting.includes(projectId) ? 'Changed on another device. Go back to projects to combine.' : LABELS[phase]
-  return <span className="sync-status" role="status" title={message ?? text}>{text}</span>
+  return (
+    <span className="sync-status" role="status" title={message ?? text}>
+      {text}
+    </span>
+  )
 }
 
-function AccountDialog({ onClose }: { onClose: () => void }) {
+/** Handles links from our emails, and asks for the email address to be confirmed. */
+export function EmailNotices() {
+  const { user } = useSync()
+  const [resetToken, setResetToken] = useState<string>()
+  const [notice, setNotice] = useState<string>()
+  const [editing, setEditing] = useState(false)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    // The secret is after the #, so it never reaches server logs. Taken out of the address at once.
+    const openLink = () => {
+      const [, purpose, token] = /^#(reset|confirm)=([\w-]+)$/.exec(location.hash) ?? []
+      if (!token) return
+      history.replaceState(null, '', location.pathname + location.search)
+      if (purpose === 'reset') setResetToken(token)
+      else {
+        setNotice('Confirming your email…')
+        api.confirm(token).then(
+          () => {
+            setNotice('Your email is confirmed.')
+            requestSync()
+          },
+          (e) => setNotice(messageOf(e)),
+        )
+      }
+    }
+    openLink()
+    addEventListener('hashchange', openLink)
+    return () => removeEventListener('hashchange', openLink)
+  }, [])
+
+  const send = async (email?: string) => {
+    setBusy(true)
+    try {
+      await sendConfirmation(email)
+      setNotice('Email sent. It can take a few minutes, and may be in your spam folder.')
+    } catch (e) {
+      setNotice(messageOf(e))
+    }
+    setBusy(false)
+  }
+
+  return (
+    <>
+      {resetToken && <AccountDialog resetToken={resetToken} onClose={() => setResetToken(undefined)} />}
+      {user?.confirm_email && (
+        <div className="info">
+          <span>Please confirm your email with the link we sent to</span>
+          {editing ? (
+            <NameInput
+              value={user.email}
+              label="Email"
+              onDone={(email) => {
+                setEditing(false)
+                if (email) void send(email)
+              }}
+            />
+          ) : (
+            <strong>{user.email}</strong>
+          )}
+          <button type="button" className="link" disabled={busy} onClick={() => void send()}>
+            Send again
+          </button>
+          <button type="button" className="link" disabled={busy} onClick={() => setEditing(true)}>
+            Change email
+          </button>
+        </div>
+      )}
+      {notice && (
+        <div className="info" role="status">
+          <span>{notice}</span>
+          <button type="button" className="link" onClick={() => setNotice(undefined)}>
+            Dismiss
+          </button>
+        </div>
+      )}
+    </>
+  )
+}
+
+type Mode = 'login' | 'signup' | 'forgot' | 'reset'
+
+const TEXT: Record<Mode, { title: string; hint: string; submit: string }> = {
+  login: { title: 'Log in', hint: 'Projects in this browser will be saved to your account, so you can open them on any device.', submit: 'Log in' },
+  signup: {
+    title: 'Create an account',
+    hint: 'Projects in this browser will be saved to your account, so you can open them on any device.',
+    submit: 'Create account',
+  },
+  forgot: {
+    title: 'Reset your password',
+    hint: "Enter your account's email and we'll send you a link to choose a new password.",
+    submit: 'Send link',
+  },
+  reset: { title: 'Choose a new password', hint: 'You will be logged out on your other devices.', submit: 'Save and log in' },
+}
+
+function AccountDialog({ onClose, resetToken }: { onClose: () => void; resetToken?: string }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const [creating, setCreating] = useState(false)
+  const [mode, setMode] = useState<Mode>(resetToken ? 'reset' : 'login')
+  const [sentTo, setSentTo] = useState<string>()
+  const [shown, setShown] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
 
   useEffect(() => {
     const element = dialog.current!
     element.showModal()
+    element.querySelector('input')?.focus()
     return () => element.close()
   }, [])
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
+    const [name, email, password] = ['name', 'email', 'password'].map((field) => String(form.get(field) ?? ''))
     setBusy(true)
     setError(undefined)
     try {
-      await (creating ? signup : login)(String(form.get('email')), String(form.get('password')))
+      if (mode === 'forgot') {
+        await api.forgot(email)
+        setSentTo(email)
+        setBusy(false)
+        return
+      }
+      if (mode === 'signup') await signup(name, email, password)
+      else if (mode === 'reset') await resetPassword(resetToken!, password)
+      else await login(email, password)
       onClose()
     } catch (e) {
       setError(messageOf(e))
       setBusy(false)
     }
   }
+
+  const change = (next: Mode) => {
+    setMode(next)
+    setError(undefined)
+    setSentTo(undefined)
+  }
+  const choosing = mode === 'signup' || mode === 'reset'
 
   return (
     <dialog
@@ -93,36 +214,94 @@ function AccountDialog({ onClose }: { onClose: () => void }) {
     >
       <div className="dialog-body">
         <header>
-          <h2 id="account-title">{creating ? 'Create an account' : 'Log in'}</h2>
-          <button type="button" className="icon-button" aria-label="Close" onClick={onClose}><X size={18} /></button>
-        </header>
-        <p className="hint">Projects in this browser will be saved to your account, so you can open them on any device.</p>
-        <form onSubmit={submit}>
-          <label>
-            Email
-            <input name="email" type="email" autoComplete="email" required autoFocus />
-          </label>
-          <label>
-            Password
-            <input
-              name="password"
-              type="password"
-              autoComplete={creating ? 'new-password' : 'current-password'}
-              minLength={creating ? 10 : undefined}
-              maxLength={200}
-              required
-            />
-            {creating && <small className="hint">At least 10 characters. It can't be reset yet, so keep it somewhere safe.</small>}
-          </label>
-          {error && <p className="error" role="alert">{error}</p>}
-          <button type="submit" className="button primary" disabled={busy}>
-            {busy ? 'Connecting…' : creating ? 'Create account' : 'Log in'}
+          <h2 id="account-title">{TEXT[mode].title}</h2>
+          <button type="button" className="icon-button" aria-label="Close" onClick={onClose}>
+            <X size={18} />
           </button>
-          {busy && <p className="hint">This can take a minute if the server was asleep.</p>}
-        </form>
-        <button type="button" className="link" disabled={busy} onClick={() => { setCreating(!creating); setError(undefined) }}>
-          {creating ? 'I already have an account' : 'Create an account'}
-        </button>
+        </header>
+        {sentTo ? (
+          <p role="status">
+            If there is an account for <strong>{sentTo}</strong>, a link is on its way. It works for 30 minutes. If it doesn't arrive, check your spam
+            folder.
+          </p>
+        ) : (
+          <>
+            <p className="hint">{TEXT[mode].hint}</p>
+            <form onSubmit={submit}>
+              {mode === 'signup' && (
+                <div className="field">
+                  <label htmlFor="account-name">Name</label>
+                  <input id="account-name" name="name" autoComplete="name" maxLength={120} required autoFocus />
+                </div>
+              )}
+              {mode !== 'reset' && (
+                <div className="field">
+                  <label htmlFor="account-email">Email</label>
+                  <input id="account-email" name="email" type="email" autoComplete="email" required autoFocus />
+                </div>
+              )}
+              {mode !== 'forgot' && (
+                <div className="field">
+                  <label htmlFor="account-password">Password</label>
+                  <span className="password">
+                    <input
+                      id="account-password"
+                      name="password"
+                      type={shown ? 'text' : 'password'}
+                      aria-describedby={choosing ? 'account-password-hint' : undefined}
+                      autoComplete={choosing ? 'new-password' : 'current-password'}
+                      minLength={choosing ? 10 : undefined}
+                      maxLength={200}
+                      required
+                    />
+                    <button type="button" aria-label="Show password" aria-pressed={shown} onClick={() => setShown(!shown)}>
+                      {shown ? 'Hide' : 'Show'}
+                    </button>
+                  </span>
+                  {choosing && (
+                    <small id="account-password-hint" className="hint">
+                      At least 10 characters.
+                    </small>
+                  )}
+                </div>
+              )}
+              {error && (
+                <p className="error" role="alert">
+                  {error}
+                </p>
+              )}
+              <button type="submit" className="button primary" disabled={busy}>
+                {busy ? 'Connecting…' : TEXT[mode].submit}
+              </button>
+              {busy && <p className="hint">This can take a minute if the server was asleep.</p>}
+            </form>
+          </>
+        )}
+        {mode === 'login' && (
+          <button type="button" className="link" disabled={busy} onClick={() => change('forgot')}>
+            Forgot password?
+          </button>
+        )}
+        {mode === 'login' && (
+          <button type="button" className="link" disabled={busy} onClick={() => change('signup')}>
+            Create an account
+          </button>
+        )}
+        {mode === 'signup' && (
+          <button type="button" className="link" disabled={busy} onClick={() => change('login')}>
+            I already have an account
+          </button>
+        )}
+        {mode === 'forgot' && (
+          <button type="button" className="link" disabled={busy} onClick={() => change('login')}>
+            Back to log in
+          </button>
+        )}
+        {mode === 'reset' && error && (
+          <button type="button" className="link" disabled={busy} onClick={() => change('forgot')}>
+            Send a new link
+          </button>
+        )}
       </div>
     </dialog>
   )

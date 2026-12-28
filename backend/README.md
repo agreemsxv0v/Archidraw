@@ -17,16 +17,21 @@ Then open http://localhost:8001/api/docs to see and try every endpoint.
     uv run ruff check .    # lint
     docker compose stop    # stop the database; its data is kept
 
+To put it online, follow [DEPLOY.md](../DEPLOY.md).
+
+While developing, emails aren't sent: they are printed where the server runs, links included.
+
 ## Where things are
 
 | File | Purpose |
 |---|---|
 | `app/main.py` | App setup, request size limit, protection from other sites |
-| `app/routes/auth.py` | Sign up, log in, log out |
+| `app/routes/auth.py` | Sign up, log in, reset a password, confirm an email |
 | `app/routes/projects.py` | Projects, pages and images |
 | `app/security.py` | Password hashing, sessions, login limits |
+| `app/mail.py` | Sending email |
 | `app/models.py` | Database tables |
-| `app/storage.py` | Where image bytes are kept |
+| `app/storage.py` | Where image bytes are kept: a folder here, S3-compatible storage online |
 | `app/config.py` | Settings, read from `.env` |
 | `migrations/` | Database changes |
 
