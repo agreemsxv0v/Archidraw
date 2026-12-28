@@ -117,10 +117,12 @@ export default function Dashboard({ onOpen, theme, onToggleTheme }: { onOpen: (i
             <FolderOpen size={16} /> Open project file
           </button>
           <span className="divider" />
-          <button type="button" className="icon-button" onClick={onToggleTheme} aria-label={theme === 'dark' ? 'Use light theme' : 'Use dark theme'}>
-            {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-          </button>
-          <AccountButton />
+          <div className="account">
+            <button type="button" className="icon-button" onClick={onToggleTheme} aria-label={theme === 'dark' ? 'Use light theme' : 'Use dark theme'}>
+              {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+            </button>
+            <AccountButton />
+          </div>
         </div>
       </header>
 
