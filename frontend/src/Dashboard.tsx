@@ -1,0 +1,169 @@
+import { useCallback, useEffect, useState } from 'react'
+import { FolderOpen, LayoutTemplate, Moon, MoreHorizontal, Plus, Sun } from 'lucide-react'
+import type { Theme } from './App'
+import { createProject, deleteProject, listProjects, loadThumbs, updateProject, type NewPage, type Project } from './db'
+import TemplateDialog from './TemplateDialog'
+import { Menu, messageOf, NameInput, pickFiles } from './ui'
+
+const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+
+export default function Dashboard({ onOpen, theme, onToggleTheme }: {
+  onOpen: (id: string) => void
+  theme: Theme
+  onToggleTheme: () => void
+}) {
+  const [projects, setProjects] = useState<Project[]>()
+  const [thumbs, setThumbs] = useState<Record<string, string | undefined>>({})
+  const [renaming, setRenaming] = useState<string>()
+  const [choosing, setChoosing] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+
+  const refresh = useCallback(async () => {
+    const list = await listProjects()
+    setThumbs(await loadThumbs(list.flatMap((p) => (p.pages[0] ? [p.pages[0].id] : []))))
+    setProjects(list)
+  }, [])
+
+  const attempt = async (work: () => Promise<void>) => {
+    setError(undefined)
+    setBusy(true)
+    try {
+      await work()
+    } catch (e) {
+      setError(messageOf(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  useEffect(() => {
+    refresh().catch((e) => {
+      setProjects([])
+      setError(`Your projects couldn't be loaded. ${messageOf(e)}`)
+    })
+  }, [refresh])
+
+  const create = (name = 'Untitled project', page: NewPage = { name: 'Page 1', elements: [], files: {} }) =>
+    attempt(async () => {
+      const project = await createProject(name, [page])
+      // Asks the browser not to clear our data when the disk runs low.
+      navigator.storage?.persist?.().catch(() => {})
+      onOpen(project.id)
+    })
+
+  const openFile = () =>
+    attempt(async () => {
+      const [file] = await pickFiles('.archidraw', false)
+      if (!file) return
+      const { readProjectFile } = await import('./scene')
+      const { name, pages } = await readProjectFile(file)
+      onOpen((await createProject(name, pages)).id)
+    })
+
+  return (
+    <div className="dashboard">
+      <header>
+        <h1>
+          <img src="/favicon.svg" alt="" width="32" height="32" /> Archidraw
+        </h1>
+        <div className="actions">
+          <button type="button" className="icon-button" onClick={onToggleTheme} aria-label={theme === 'dark' ? 'Use light theme' : 'Use dark theme'}>
+            {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+          </button>
+          <button type="button" className="button" onClick={openFile} disabled={busy}>
+            <FolderOpen size={16} /> Open project file
+          </button>
+          <button type="button" className="button" onClick={() => setChoosing(true)} disabled={busy}>
+            <LayoutTemplate size={16} /> Use a template
+          </button>
+          <button type="button" className="button primary" onClick={() => create()} disabled={busy}>
+            <Plus size={16} /> New project
+          </button>
+        </div>
+      </header>
+
+      {choosing && (
+        <TemplateDialog
+          onClose={() => setChoosing(false)}
+          onPick={(page) => {
+            setChoosing(false)
+            create(page.name, page)
+          }}
+        />
+      )}
+
+      {error && <p className="error" role="alert">{error}</p>}
+
+      <main>
+        {projects?.length === 0 && (
+          <div className="empty">
+            <h2>Draw your first diagram</h2>
+            <p>Start blank or from a template, or bring in images and PDFs and draw on top of them.</p>
+            <button type="button" className="button primary" onClick={() => create()} disabled={busy}>
+              <Plus size={16} /> New project
+            </button>
+          </div>
+        )}
+        {!!projects?.length && (
+          <ul className="projects">
+            {projects.map((project) => {
+              const thumb = project.pages[0] && thumbs[project.pages[0].id]
+              return (
+                <li key={project.id}>
+                  <button type="button" className="cover" onClick={() => onOpen(project.id)} aria-label={`Open ${project.name}`}>
+                    {thumb ? <img src={thumb} alt="" /> : <span>Empty page</span>}
+                  </button>
+                  <div className="caption">
+                    <div>
+                      {renaming === project.id ? (
+                        <NameInput
+                          value={project.name}
+                          label="Project name"
+                          onDone={(name) => {
+                            setRenaming(undefined)
+                            if (name) attempt(async () => {
+                              await updateProject(project.id, (p) => ({ ...p, name }))
+                              await refresh()
+                            })
+                          }}
+                        />
+                      ) : (
+                        <strong title={project.name}>{project.name}</strong>
+                      )}
+                      <small>
+                        {project.pages.length} {project.pages.length === 1 ? 'page' : 'pages'}, edited {when.format(project.updatedAt)}
+                      </small>
+                    </div>
+                    <Menu
+                      label={`Actions for ${project.name}`}
+                      className="icon-button"
+                      items={[
+                        { label: 'Rename', run: () => setRenaming(project.id) },
+                        {
+                          label: 'Delete',
+                          danger: true,
+                          run: () => {
+                            if (confirm(`Delete "${project.name}" and all its pages? This can't be undone.`)) {
+                              attempt(async () => {
+                                await deleteProject(project.id)
+                                await refresh()
+                              })
+                            }
+                          },
+                        },
+                      ]}
+                    >
+                      <MoreHorizontal size={18} />
+                    </Menu>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </main>
+      <footer>Projects are saved in this browser only. Export a project file to back one up or move it.</footer>
+    </div>
+  )
+}

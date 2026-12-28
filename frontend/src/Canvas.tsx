@@ -1,0 +1,255 @@
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type DragEvent, type Ref } from 'react'
+import {
+  CaptureUpdateAction, Excalidraw, MainMenu, useHandleLibrary, viewportCoordsToSceneCoords,
+} from '@excalidraw/excalidraw'
+import '@excalidraw/excalidraw/index.css'
+import type { AppState, BinaryFiles, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types'
+import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types'
+import type { Theme } from './App'
+import ArrowStyles, { loadDrawingStyle, saveDrawingStyle } from './ArrowStyles'
+import { libraryAdapter, loadPage, savePage, saveThumb, type PageContent } from './db'
+import { ICON_DRAG_TYPE } from './IconsPanel'
+import { loadLabelFont, makeThumb, NODE, placeImages, placeNode, type IconChoice, type Placed } from './scene'
+import { messageOf } from './ui'
+
+export type SaveStatus = { state: 'saved' | 'saving' } | { state: 'failed'; message: string }
+
+export type CanvasHandle = {
+  /** Writes any unsaved changes. Rejects if they can't be saved. */
+  flush: () => Promise<void>
+  insertIcon: (choice: IconChoice) => Promise<void>
+  insertImages: (files: File[]) => Promise<void>
+  drawFrame: () => void
+}
+
+const SAVE_DELAY = 500
+const THUMB_DELAY = 1500
+
+export default function Canvas({ ref, projectId, pageId, theme, onStatus, onThumb }: {
+  ref: Ref<CanvasHandle>
+  projectId: string
+  pageId: string
+  theme: Theme
+  onStatus: (status: SaveStatus) => void
+  onThumb: (pageId: string, thumb: string | undefined) => void
+}) {
+  const [initial, setInitial] = useState<PageContent>()
+  const [drawingStyle] = useState(loadDrawingStyle)
+  const [loadError, setLoadError] = useState<string>()
+  const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null)
+  const wrapper = useRef<HTMLDivElement>(null)
+
+  const pending = useRef<PageContent>(undefined)
+  const saveTimer = useRef<number>(undefined)
+  const thumbTimer = useRef<number>(undefined)
+  const thumbSource = useRef<PageContent>(undefined)
+  const writing = useRef<Promise<void>>(Promise.resolve())
+  const lastSeen = useRef('')
+  const fitted = useRef(false)
+
+  useHandleLibrary({ excalidrawAPI: api, adapter: libraryAdapter })
+
+  useEffect(() => {
+    let current = true
+    loadPage(pageId).then(
+      (page) => current && setInitial(page),
+      (error) => current && setLoadError(messageOf(error)),
+    )
+    return () => {
+      current = false
+    }
+  }, [pageId])
+
+  const flush = useCallback(() => {
+    clearTimeout(saveTimer.current)
+    // Saves run one at a time, so an older one can never land last.
+    writing.current = writing.current
+      .catch(() => {})
+      .then(async () => {
+        const content = pending.current
+        if (!content) return
+        try {
+          await savePage(projectId, pageId, content)
+          if (pending.current === content) {
+            pending.current = undefined
+            onStatus({ state: 'saved' })
+          }
+        } catch (error) {
+          onStatus({ state: 'failed', message: messageOf(error) })
+          throw error
+        }
+      })
+    return writing.current
+  }, [projectId, pageId, onStatus])
+
+  const refreshThumb = useCallback(async () => {
+    clearTimeout(thumbTimer.current)
+    const content = thumbSource.current
+    if (!content) return
+    thumbSource.current = undefined
+    try {
+      const thumb = await makeThumb(content)
+      await saveThumb(pageId, thumb)
+      onThumb(pageId, thumb)
+    } catch (error) {
+      console.warn('Could not update the page preview', error)
+    }
+  }, [pageId, onThumb])
+
+  useEffect(() => {
+    const save = () => void flush().catch(() => {})
+    const onHide = () => document.visibilityState === 'hidden' && save()
+    const onLeave = (event: BeforeUnloadEvent) => {
+      if (!pending.current) return
+      save()
+      event.preventDefault()
+    }
+    document.addEventListener('visibilitychange', onHide)
+    addEventListener('beforeunload', onLeave)
+    return () => {
+      document.removeEventListener('visibilitychange', onHide)
+      removeEventListener('beforeunload', onLeave)
+      save()
+      void refreshThumb()
+    }
+  }, [flush, refreshThumb])
+
+  const onChange = (elements: readonly ExcalidrawElement[], state: AppState, files: BinaryFiles) => {
+    if (!fitted.current && api) {
+      fitted.current = true
+      // First visit to an imported page: show all of it.
+      if (!initial?.view && elements.length) {
+        requestAnimationFrame(() =>
+          api.scrollToContent(elements, { fitToViewport: true, viewportZoomFactor: 0.85, animate: false }),
+        )
+      }
+    }
+    saveDrawingStyle(state)
+    // This runs on every pointer move, so skip anything that isn't a real change.
+    const drawing = elements.reduce((sum, el) => sum + el.version, elements.length) + state.viewBackgroundColor + Object.keys(files).length
+    const seen = [drawing, state.scrollX, state.scrollY, state.zoom.value, state.gridModeEnabled].join()
+    if (seen === lastSeen.current) return
+    const first = !lastSeen.current
+    const drawingChanged = lastSeen.current.split(',')[0] !== drawing
+    lastSeen.current = seen
+    if (first) return
+
+    const { scrollX, scrollY, zoom, viewBackgroundColor, gridModeEnabled } = state
+    const content = { elements, files, view: { scrollX, scrollY, zoom, viewBackgroundColor, gridModeEnabled } }
+    pending.current = content
+    onStatus({ state: 'saving' })
+    clearTimeout(saveTimer.current)
+    saveTimer.current = window.setTimeout(() => void flush().catch(() => {}), SAVE_DELAY)
+    if (drawingChanged) {
+      thumbSource.current = content
+      clearTimeout(thumbTimer.current)
+      thumbTimer.current = window.setTimeout(refreshThumb, THUMB_DELAY)
+    }
+  }
+
+  const centre = () => {
+    const box = wrapper.current!.getBoundingClientRect()
+    return viewportCoordsToSceneCoords(
+      { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 },
+      api!.getAppState(),
+    )
+  }
+
+  const insert = ({ elements, files, groupIds }: Placed) => {
+    if (!api) return
+    api.addFiles(files)
+    api.updateScene({
+      elements: [...api.getSceneElementsIncludingDeleted(), ...elements],
+      appState: {
+        selectedElementIds: Object.fromEntries(elements.filter((el) => el.type !== 'text').map((el) => [el.id, true as const])),
+        selectedGroupIds: Object.fromEntries(groupIds.map((id) => [id, true])),
+      },
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    })
+  }
+
+  /** The middle of the view, or the nearest spot beside it with room for a box. */
+  const freeSpot = () => {
+    const { x, y } = centre()
+    // Locked pictures are backgrounds: boxes are meant to sit on them.
+    const taken = api!.getSceneElements().filter((el) => !el.locked && el.type !== 'frame')
+    const stepX = NODE.width + 60
+    const stepY = NODE.height + 60
+    for (let row = 0; row < 6; row++) {
+      for (const column of [0, 1, -1, 2, -2]) {
+        const cx = x + column * stepX
+        const cy = y + row * stepY
+        const blocked = taken.some(
+          (el) =>
+            el.x < cx + NODE.width / 2 && el.x + el.width > cx - NODE.width / 2 &&
+            el.y < cy + NODE.height / 2 && el.y + el.height > cy - NODE.height / 2,
+        )
+        if (!blocked) return { x: cx, y: cy }
+      }
+    }
+    return { x, y }
+  }
+
+  useImperativeHandle(ref, () => ({
+    // The preview goes too, so whatever is shown next is up to date.
+    flush: async () => {
+      await flush()
+      await refreshThumb()
+    },
+    insertIcon: async (choice) => {
+      await loadLabelFont()
+      if (!api) return
+      const { x, y } = freeSpot()
+      insert(placeNode(choice, x, y))
+    },
+    insertImages: async (files) => {
+      if (!api) return
+      const { x, y } = centre()
+      insert(await placeImages(files, x, y))
+    },
+    drawFrame: () => api?.setActiveTool({ type: 'frame' }),
+  }))
+
+  const onDrop = (event: DragEvent) => {
+    const data = event.dataTransfer.getData(ICON_DRAG_TYPE)
+    if (!data || !api) return
+    event.preventDefault()
+    event.stopPropagation()
+    const choice: IconChoice = JSON.parse(data)
+    const { x, y } = viewportCoordsToSceneCoords(event, api.getAppState())
+    void loadLabelFont().then(() => insert(placeNode(choice, x, y)))
+  }
+
+  if (loadError) return <p className="notice" role="alert">This page couldn't be opened. {loadError}</p>
+  if (!initial) return <p className="notice">Opening page…</p>
+
+  return (
+    <div
+      className="canvas"
+      ref={wrapper}
+      onDropCapture={onDrop}
+      onDragOverCapture={(e) => e.dataTransfer.types.includes(ICON_DRAG_TYPE) && e.preventDefault()}
+    >
+      <Excalidraw
+        excalidrawAPI={setApi}
+        initialData={{ elements: initial.elements, files: initial.files, appState: { ...drawingStyle, ...initial.view } }}
+        renderTopRightUI={(isMobile, state) => (api && !isMobile ? <ArrowStyles api={api} state={state} /> : null)}
+        onChange={onChange}
+        theme={theme}
+        autoFocus
+        handleKeyboardGlobally={false}
+        UIOptions={{
+          canvasActions: { loadScene: false, saveToActiveFile: false, export: false, saveAsImage: false, toggleTheme: false },
+        }}
+      >
+        <MainMenu>
+          <MainMenu.DefaultItems.SearchMenu />
+          <MainMenu.DefaultItems.ClearCanvas />
+          <MainMenu.DefaultItems.Help />
+          <MainMenu.Separator />
+          <MainMenu.DefaultItems.ChangeCanvasBackground />
+        </MainMenu>
+      </Excalidraw>
+    </div>
+  )
+}

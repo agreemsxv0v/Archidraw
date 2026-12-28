@@ -1,0 +1,299 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ArrowLeft, Download, FileStack, ImagePlus, Moon, PanelLeft, Shapes, Sun } from 'lucide-react'
+import type { Theme } from './App'
+import Canvas, { type CanvasHandle, type SaveStatus } from './Canvas'
+import { addPages, deletePage, getProject, loadPage, loadThumbs, updateProject, type NewPage, type Project } from './db'
+import IconsPanel from './IconsPanel'
+import PagesPanel from './PagesPanel'
+import TemplateDialog from './TemplateDialog'
+import { exportPdf, exportPng, exportProjectFile, exportSvg, filesToPages } from './scene'
+import { Menu, messageOf, NameInput, pickFiles } from './ui'
+
+const IMAGES = 'image/png,image/jpeg,image/svg+xml,image/webp,image/gif,image/bmp,image/avif'
+
+type Props = { projectId: string; onExit: () => void; theme: Theme; onToggleTheme: () => void }
+
+/**
+ * Two tabs editing one project would overwrite each other's work, so only one
+ * holds it at a time. A waiting tab opens the project once the other closes it.
+ */
+export default function Editor(props: Props) {
+  const { projectId, onExit } = props
+  const [project, setProject] = useState<Project>()
+  const [notice, setNotice] = useState('Opening project…')
+
+  useEffect(() => {
+    const abort = new AbortController()
+    let release = () => {}
+    const waiting = setTimeout(
+      () => setNotice('This project is open in another tab. Close it there to continue here.'),
+      1000,
+    )
+    const load = async () => {
+      clearTimeout(waiting)
+      try {
+        const found = await getProject(projectId)
+        if (abort.signal.aborted) return
+        if (found) setProject(found)
+        else setNotice("This project isn't in this browser. It may have been deleted, or made on another device.")
+      } catch (error) {
+        setNotice(`This project couldn't be opened. ${messageOf(error)}`)
+      }
+      await new Promise<void>((resolve) => {
+        release = resolve
+        if (abort.signal.aborted) resolve()
+      })
+    }
+    if (navigator.locks) {
+      navigator.locks.request(`archidraw-${projectId}`, { signal: abort.signal }, load).catch((error) => {
+        if (!abort.signal.aborted) setNotice(messageOf(error))
+      })
+    } else void load()
+    return () => {
+      clearTimeout(waiting)
+      abort.abort()
+      release()
+    }
+  }, [projectId])
+
+  if (project) return <Workspace {...props} initialProject={project} />
+  return (
+    <div className="notice">
+      <p>{notice}</p>
+      <button type="button" className="button" onClick={onExit}>Back to projects</button>
+    </div>
+  )
+}
+
+function Workspace({ initialProject, onExit, theme, onToggleTheme }: Props & { initialProject: Project }) {
+  const [project, setProject] = useState(initialProject)
+  const [activeId, setActiveId] = useState(initialProject.pages[0].id)
+  const [thumbs, setThumbs] = useState<Record<string, string | undefined>>({})
+  const [panel, setPanel] = useState<'pages' | 'icons' | null>(() => (innerWidth < 760 ? null : 'pages'))
+  const [status, setStatus] = useState<SaveStatus>({ state: 'saved' })
+  const [renaming, setRenaming] = useState(false)
+  const [choosing, setChoosing] = useState(false)
+  const [progress, setProgress] = useState<string>()
+  const [error, setError] = useState<string>()
+  const canvas = useRef<CanvasHandle>(null)
+  const active = project.pages.find((p) => p.id === activeId) ?? project.pages[0]
+
+  useEffect(() => {
+    document.title = `${project.name} - Archidraw`
+    return () => {
+      document.title = 'Archidraw'
+    }
+  }, [project.name])
+
+  useEffect(() => {
+    // Previews made since then are newer, so they win.
+    loadThumbs(initialProject.pages.map((p) => p.id)).then((loaded) => setThumbs((now) => ({ ...loaded, ...now })), console.warn)
+  }, [initialProject])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault()
+        canvas.current?.flush().catch(() => {})
+      }
+    }
+    addEventListener('keydown', onKeyDown, true)
+    return () => removeEventListener('keydown', onKeyDown, true)
+  }, [])
+
+  const onThumb = useCallback((id: string, thumb: string | undefined) => setThumbs((t) => ({ ...t, [id]: thumb })), [])
+
+  const attempt = async (work: () => Promise<void>) => {
+    setError(undefined)
+    try {
+      await work()
+    } catch (e) {
+      setError(messageOf(e))
+    } finally {
+      setProgress(undefined)
+    }
+  }
+
+  /** Runs `work` once the open page is safely stored. */
+  const afterSave = (work: () => Promise<void> | void) =>
+    attempt(async () => {
+      await canvas.current?.flush()
+      await work()
+    })
+
+  const insertPages = async (index: number, pages: NewPage[]) => {
+    const next = await addPages(project.id, index, pages)
+    const added = next.pages.slice(index, index + pages.length)
+    setThumbs((t) => ({ ...t, ...Object.fromEntries(added.map((meta, i) => [meta.id, pages[i].thumb])) }))
+    setProject(next)
+    setActiveId(added[0].id)
+  }
+  const afterActive = () => project.pages.indexOf(active) + 1
+
+  const importPages = () =>
+    attempt(async () => {
+      const files = await pickFiles(`${IMAGES},application/pdf`, true)
+      if (!files.length) return
+      await canvas.current?.flush()
+      const pages = await filesToPages(files, setProgress)
+      await insertPages(afterActive(), pages)
+      setPanel((p) => p && 'pages')
+    })
+
+  const importOnPage = () =>
+    attempt(async () => {
+      const files = await pickFiles(IMAGES, true)
+      if (files.length) await canvas.current?.insertImages(files)
+    })
+
+  const movePage = (id: string, to: number) =>
+    attempt(async () => {
+      setProject(
+        await updateProject(project.id, (p) => {
+          const page = p.pages.find((x) => x.id === id)
+          if (!page) return p
+          return { ...p, pages: p.pages.filter((x) => x.id !== id).toSpliced(to, 0, page) }
+        }),
+      )
+    })
+
+  const removePage = (id: string) => {
+    const index = project.pages.findIndex((p) => p.id === id)
+    if (!confirm(`Delete "${project.pages[index].name}"? This can't be undone.`)) return
+    attempt(async () => {
+      const next = await deletePage(project.id, id)
+      setProject(next)
+      if (id === active.id) setActiveId(next.pages[Math.min(index, next.pages.length - 1)].id)
+    })
+  }
+
+  const duplicatePage = (id: string) =>
+    afterSave(async () => {
+      const index = project.pages.findIndex((p) => p.id === id)
+      const content = await loadPage(id)
+      await insertPages(index + 1, [{ ...content, name: `${project.pages[index].name} copy`, thumb: thumbs[id] }])
+    })
+
+  const togglePanel = (name: 'pages' | 'icons') => setPanel((p) => (p === name ? null : name))
+  const pageFileName = `${project.name} - ${active.name}`
+
+  return (
+    <div className="editor">
+      <header className="topbar">
+        <button type="button" className="icon-button" aria-label="Back to projects" title="Back to projects" onClick={() => afterSave(onExit)}>
+          <ArrowLeft size={18} />
+        </button>
+        {renaming ? (
+          <NameInput
+            value={project.name}
+            label="Project name"
+            onDone={(name) => {
+              setRenaming(false)
+              if (name) attempt(async () => setProject(await updateProject(project.id, (p) => ({ ...p, name }))))
+            }}
+          />
+        ) : (
+          <button type="button" className="project-name" title="Rename project" onClick={() => setRenaming(true)}>
+            {project.name}
+          </button>
+        )}
+        <span className={`status ${status.state}`} role="status" title={status.state === 'failed' ? status.message : 'Saved in this browser'}>
+          {{ saved: 'Saved', saving: 'Saving…', failed: 'Not saved' }[status.state]}
+        </span>
+        <div className="actions">
+          <button type="button" className="icon-button" onClick={onToggleTheme} aria-label={theme === 'dark' ? 'Use light theme' : 'Use dark theme'}>
+            {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+          </button>
+          <Menu
+            label="Import"
+            className="button"
+            items={[
+              { label: 'Images or PDF as new pages', hint: 'One page per image or PDF page', run: importPages },
+              { label: 'Images onto this page', hint: 'You can also paste or drop them', run: importOnPage },
+            ]}
+          >
+            <ImagePlus size={16} /> <span>Import</span>
+          </Menu>
+          <Menu
+            label="Export"
+            className="button primary"
+            items={[
+              { label: 'This page as PNG', run: () => afterSave(() => exportPng(active.id, pageFileName)) },
+              { label: 'This page as SVG', run: () => afterSave(() => exportSvg(active.id, pageFileName)) },
+              { label: 'All pages as PDF', run: () => afterSave(() => exportPdf(project, setProgress)) },
+              { label: 'Project file', hint: 'Editable backup you can open again', run: () => afterSave(() => exportProjectFile(project)) },
+            ]}
+          >
+            <Download size={16} /> <span>Export</span>
+          </Menu>
+        </div>
+      </header>
+
+      {(error || status.state === 'failed') && (
+        <p className="error" role="alert">
+          {error ?? (status.state === 'failed' && `Your latest changes aren't saved. ${status.message}`)}
+          {error && <button type="button" onClick={() => setError(undefined)}>Dismiss</button>}
+        </p>
+      )}
+
+      {choosing && (
+        <TemplateDialog
+          onClose={() => setChoosing(false)}
+          onPick={(page) => {
+            setChoosing(false)
+            afterSave(() => insertPages(afterActive(), [page]))
+          }}
+        />
+      )}
+
+      <div className="workspace">
+        <nav className="rail" aria-label="Panels">
+          <button type="button" aria-pressed={panel === 'pages'} onClick={() => togglePanel('pages')}>
+            <FileStack size={20} /> Pages
+          </button>
+          <button type="button" aria-pressed={panel === 'icons'} onClick={() => togglePanel('icons')}>
+            <Shapes size={20} /> Icons
+          </button>
+          {panel && (
+            <button type="button" className="collapse" onClick={() => setPanel(null)}>
+              <PanelLeft size={20} /> Hide
+            </button>
+          )}
+        </nav>
+        {panel && (
+          <aside aria-label={panel === 'pages' ? 'Pages' : 'Icons'}>
+            {panel === 'pages' ? (
+              <PagesPanel
+                pages={project.pages}
+                activeId={active.id}
+                thumbs={thumbs}
+                onSelect={(id) => id !== active.id && afterSave(() => setActiveId(id))}
+                onAdd={() => afterSave(() => insertPages(afterActive(), [{ name: `Page ${project.pages.length + 1}`, elements: [], files: {} }]))}
+                onAddTemplate={() => setChoosing(true)}
+                onRename={(id, name) =>
+                  attempt(async () =>
+                    setProject(
+                      await updateProject(project.id, (p) => ({
+                        ...p,
+                        pages: p.pages.map((x) => (x.id === id ? { ...x, name } : x)),
+                      })),
+                    ),
+                  )
+                }
+                onDuplicate={duplicatePage}
+                onMove={movePage}
+                onDelete={removePage}
+              />
+            ) : (
+              <IconsPanel onInsert={(choice) => attempt(async () => canvas.current?.insertIcon(choice))} onDrawFrame={() => canvas.current?.drawFrame()} />
+            )}
+          </aside>
+        )}
+        <main>
+          <Canvas key={active.id} ref={canvas} projectId={project.id} pageId={active.id} theme={theme} onStatus={setStatus} onThumb={onThumb} />
+          {progress && <div className="progress" role="status">{progress}</div>}
+        </main>
+      </div>
+    </div>
+  )
+}

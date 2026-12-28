@@ -1,0 +1,42 @@
+import { lazy, Suspense, useEffect, useState } from 'react'
+import Dashboard from './Dashboard'
+
+// The editor is large, so the project list doesn't wait for it.
+const Editor = lazy(() => import('./Editor'))
+
+export type Theme = 'light' | 'dark'
+
+const readProjectId = () => new URLSearchParams(location.search).get('project')
+
+export default function App() {
+  const [projectId, setProjectId] = useState(readProjectId)
+  const [theme, setTheme] = useState<Theme>(() => {
+    const saved = localStorage.getItem('archidraw-theme')
+    if (saved === 'light' || saved === 'dark') return saved
+    return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+  })
+
+  useEffect(() => {
+    const onPop = () => setProjectId(readProjectId())
+    addEventListener('popstate', onPop)
+    return () => removeEventListener('popstate', onPop)
+  }, [])
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    localStorage.setItem('archidraw-theme', theme)
+  }, [theme])
+
+  const open = (id: string | null) => {
+    history.pushState(null, '', id ? `?project=${id}` : location.pathname)
+    setProjectId(id)
+  }
+  const toggleTheme = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))
+
+  if (!projectId) return <Dashboard onOpen={open} theme={theme} onToggleTheme={toggleTheme} />
+  return (
+    <Suspense fallback={<p className="notice">Opening project…</p>}>
+      <Editor key={projectId} projectId={projectId} onExit={() => open(null)} theme={theme} onToggleTheme={toggleTheme} />
+    </Suspense>
+  )
+}

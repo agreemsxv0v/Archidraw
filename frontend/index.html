@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Draw architecture diagrams, mark up images and PDFs, and keep it all in pages." />
+    <title>Archidraw</title>
+    <script>
+      // Must be set before Excalidraw loads, so it uses our own copy of its fonts.
+      window.EXCALIDRAW_ASSET_PATH = '/vendor/excalidraw/'
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
