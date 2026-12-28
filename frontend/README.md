@@ -7,7 +7,7 @@ React + TypeScript app for drawing architecture diagrams and marking up images a
     npm install
     npm run dev
 
-Then open http://localhost:5173. `npm run build` writes a static site to `dist/`, which any static host can serve from the root of a domain.
+Then open http://localhost:5173. Drawing works without the backend; to log in and sync, also run [the backend](../backend/README.md) on port 8001. `npm test` runs the tests. `npm run build` writes a static site to `dist/`, which any static host can serve from the root of a domain.
 
 ## Where things are
 
@@ -21,6 +21,13 @@ Then open http://localhost:5173. `npm run build` writes a static site to `dist/`
 | `src/ArrowStyles.tsx` | Arrow style buttons, and remembering the last drawing style |
 | `src/icons.ts` | The architecture icon list: add new icons here |
 | `src/db.ts` | Storage in the browser (IndexedDB) |
+| `src/api.ts` | Requests to the backend |
+| `src/sync.ts` | Keeps projects here and in the account in step |
+| `src/merge.ts` | Rules for combining changes from two devices |
+| `src/Account.tsx` | Log in, sign up and sync status |
+| `src/ErrorBoundary.tsx` | What is shown after a crash |
 | `scripts/copy-assets.mjs` | Copies fonts and PDF data into `public/vendor` before dev and build |
 
-Projects are stored only in the browser they were made in. Use Export > Project file for backups.
+Projects are always saved in the browser first. When logged in, they are also copied to the account. If a page changes on two devices at once, both versions are kept. Export > Project file makes a separate backup.
+
+Online, `/api` must reach the backend from the same address as the site, because the login cookie belongs to that address.

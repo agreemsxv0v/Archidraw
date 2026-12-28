@@ -1,0 +1,93 @@
+import type { BinaryFileData } from '@excalidraw/excalidraw/types'
+import type { PageMeta, PageContent, View } from './db'
+
+export type User = { id: string; email: string }
+export type RemotePage = PageMeta & { version: number }
+export type RemoteProject = {
+  id: string
+  name: string
+  version: number
+  created_at: string
+  updated_at: string
+  pages: RemotePage[]
+}
+export type RemoteScene = { version: number; scene: { elements: PageContent['elements']; view: View | null } }
+
+/** The server answered, and the answer was no. */
+export class ApiError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+/** The server couldn't be reached, or isn't working. Worth trying again later. */
+export class Unreachable extends Error {
+  constructor() {
+    super("The cloud can't be reached right now. Please try again in a minute.")
+  }
+}
+
+// Free servers sleep when nobody uses them, and take about a minute to wake up.
+const TIMEOUT = 100_000
+
+async function request(method: string, path: string, body?: BodyInit, type = 'application/json') {
+  let response: Response
+  try {
+    response = await fetch(`/api${path}`, {
+      method,
+      body,
+      headers: body === undefined ? undefined : { 'Content-Type': type },
+      signal: AbortSignal.timeout(TIMEOUT),
+    })
+  } catch {
+    throw new Unreachable()
+  }
+  if (response.ok) return response
+  // Anything that isn't our own JSON comes from something in between, not from our server.
+  const detail = await response.json().then((data) => data?.detail, () => undefined)
+  if (response.status >= 500 || typeof detail !== 'string') throw new Unreachable()
+  throw new ApiError(response.status, detail)
+}
+
+async function json<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const response = await request(method, path, body === undefined ? undefined : JSON.stringify(body))
+  return response.json().catch(() => {
+    throw new Unreachable()
+  })
+}
+
+const toDataUrl = (blob: Blob) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as string)
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(blob)
+  })
+
+export const api = {
+  me: () => json<User>('GET', '/auth/me'),
+  login: (email: string, password: string) => json<User>('POST', '/auth/login', { email, password }),
+  signup: (email: string, password: string) => json<User>('POST', '/auth/signup', { email, password }),
+  logout: () => request('POST', '/auth/logout'),
+
+  listProjects: () => json<RemoteProject[]>('GET', '/projects'),
+  getProject: (id: string) => json<RemoteProject>('GET', `/projects/${id}`),
+  saveProject: (id: string, body: { base_version: number; name: string; pages: PageMeta[] }) =>
+    json<RemoteProject>('PUT', `/projects/${id}`, body),
+  deleteProject: (id: string) => request('DELETE', `/projects/${id}`),
+
+  getPage: (projectId: string, pageId: string) => json<RemoteScene>('GET', `/projects/${projectId}/pages/${pageId}`),
+  savePage: (projectId: string, pageId: string, body: { base_version: number; elements: unknown; view: unknown }) =>
+    json<{ version: number; missing_files: string[] }>('PUT', `/projects/${projectId}/pages/${pageId}`, body),
+
+  saveFile: async (projectId: string, { id, dataURL, mimeType }: BinaryFileData) => {
+    const blob = await (await fetch(dataURL)).blob()
+    await request('PUT', `/projects/${projectId}/files/${id}`, blob, mimeType)
+  },
+  getFile: async (projectId: string, id: string): Promise<BinaryFileData> => {
+    const blob = await (await request('GET', `/projects/${projectId}/files/${id}`)).blob()
+    return { id, dataURL: await toDataUrl(blob), mimeType: blob.type, created: Date.now() } as BinaryFileData
+  },
+}

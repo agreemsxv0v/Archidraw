@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { FolderOpen, LayoutTemplate, Moon, MoreHorizontal, Plus, Sun } from 'lucide-react'
+import AccountButton from './Account'
 import type { Theme } from './App'
 import { createProject, deleteClosedProject, listProjects, loadThumbs, updateProject, type NewPage, type Project } from './db'
+import { requestSync, useSync } from './sync'
 import TemplateDialog from './TemplateDialog'
 import { Menu, messageOf, NameInput, pickFiles } from './ui'
 
@@ -18,6 +20,8 @@ export default function Dashboard({ onOpen, theme, onToggleTheme }: {
   const [choosing, setChoosing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
+
+  const sync = useSync()
 
   const refresh = useCallback(async () => {
     const list = await listProjects()
@@ -42,7 +46,9 @@ export default function Dashboard({ onOpen, theme, onToggleTheme }: {
       setProjects([])
       setError(`Your projects couldn't be loaded. ${messageOf(e)}`)
     })
-  }, [refresh])
+  }, [refresh, sync.runs])
+
+  useEffect(() => requestSync(), [])
 
   const create = (name = 'Untitled project', page: NewPage = { name: 'Page 1', elements: [], files: {} }) =>
     attempt(async () => {
@@ -71,6 +77,7 @@ export default function Dashboard({ onOpen, theme, onToggleTheme }: {
           <button type="button" className="icon-button" onClick={onToggleTheme} aria-label={theme === 'dark' ? 'Use light theme' : 'Use dark theme'}>
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
           </button>
+          <AccountButton />
           <button type="button" className="button" onClick={openFile} disabled={busy}>
             <FolderOpen size={16} /> Open project file
           </button>
@@ -94,6 +101,8 @@ export default function Dashboard({ onOpen, theme, onToggleTheme }: {
       )}
 
       {error && <p className="error" role="alert">{error}</p>}
+
+      {sync.user && sync.phase === 'error' && <p className="error" role="alert">Some changes aren't in the cloud yet. {sync.message}</p>}
 
       <main>
         {projects?.length === 0 && (
@@ -163,7 +172,9 @@ export default function Dashboard({ onOpen, theme, onToggleTheme }: {
           </ul>
         )}
       </main>
-      <footer>Projects are saved in this browser only. Export a project file to back one up or move it.</footer>
+      <footer>{sync.user
+        ? 'Projects are saved in this browser and in your account.'
+        : 'Projects are saved in this browser only. Log in to keep them in your account, or export a project file to back one up.'}</footer>
     </div>
   )
 }

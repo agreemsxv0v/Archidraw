@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import Dashboard from './Dashboard'
 import type { EditorHandle } from './Editor'
+import { startSync } from './sync'
 
 // The editor is large, so the project list doesn't wait for it.
 const Editor = lazy(() => import('./Editor'))
@@ -16,6 +17,8 @@ export default function App() {
     if (saved === 'light' || saved === 'dark') return saved
     return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
   })
+
+  useEffect(startSync, [])
 
   const editor = useRef<EditorHandle>(null)
   const leaving = useRef(false)

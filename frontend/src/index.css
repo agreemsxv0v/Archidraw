@@ -170,3 +170,11 @@ aside .error { margin-top: 8px; border-radius: 8px; font-size: 13px; }
 .arrow-styles button:hover:enabled { background: var(--sunken); }
 .arrow-styles button[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); }
 .arrow-styles button:focus-visible { outline: 2px solid var(--accent); }
+
+/* Account */
+.dashboard .account-dialog { width: min(400px, calc(100vw - 32px)); }
+.account-dialog form { display: grid; gap: 14px; }
+.account-dialog label { display: grid; gap: 4px; font-weight: 600; }
+.account-dialog input { height: 38px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: inherit; font: inherit; }
+.account-dialog input:focus-visible { outline: 2px solid var(--accent); }
+.sync-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 13px; }

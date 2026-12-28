@@ -3,6 +3,7 @@ import { ArrowLeft, Download, FileStack, ImagePlus, Moon, PanelLeft, Shapes, Sun
 import type { Theme } from './App'
 import Canvas, { type CanvasHandle, type SaveStatus } from './Canvas'
 import { addPages, deletePage, getProject, loadPage, loadThumbs, projectLock, updateProject, type NewPage, type Project } from './db'
+import { SyncStatus } from './Account'
 import IconsPanel from './IconsPanel'
 import PagesPanel from './PagesPanel'
 import TemplateDialog from './TemplateDialog'
@@ -226,6 +227,7 @@ function Workspace({ ref, initialProject, onExit, theme, onToggleTheme }: Props 
         <span className={`status ${status.state}`} role="status" title={status.state === 'failed' ? status.message : 'Saved in this browser'}>
           {{ saved: 'Saved', saving: 'Saving…', failed: 'Not saved' }[status.state]}
         </span>
+        <SyncStatus projectId={project.id} />
         <div className="actions">
           <button type="button" className="icon-button" onClick={onToggleTheme} aria-label={theme === 'dark' ? 'Use light theme' : 'Use dark theme'}>
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
