@@ -7,7 +7,7 @@ import type { AppState, BinaryFiles, ExcalidrawImperativeAPI } from '@excalidraw
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types'
 import type { Theme } from './App'
 import ArrowStyles, { loadDrawingStyle, saveDrawingStyle } from './ArrowStyles'
-import { libraryAdapter, loadPage, savePage, saveThumb, type PageContent } from './db'
+import { libraryAdapter, loadPage, savePage, saveThumb, tidy, type PageContent } from './db'
 import { ICON_DRAG_TYPE } from './IconsPanel'
 import { loadLabelFont, makeThumb, NODE, placeImages, placeNode, type IconChoice, type Placed } from './scene'
 import { messageOf } from './ui'
@@ -17,6 +17,10 @@ export type SaveStatus = { state: 'saved' | 'saving' } | { state: 'failed'; mess
 export type CanvasHandle = {
   /** Writes any unsaved changes. Rejects if they can't be saved. */
   flush: () => Promise<void>
+  /** What is on the page, if some of it isn't stored yet. */
+  unsaved: () => PageContent | undefined
+  /** Stops saving, because the page has been deleted. */
+  discard: () => void
   insertIcon: (choice: IconChoice) => Promise<void>
   insertImages: (files: File[]) => Promise<void>
   drawFrame: () => void
@@ -46,6 +50,7 @@ export default function Canvas({ ref, projectId, pageId, theme, onStatus, onThum
   const writing = useRef<Promise<void>>(Promise.resolve())
   const lastSeen = useRef('')
   const fitted = useRef(false)
+  const discarded = useRef(false)
 
   useHandleLibrary({ excalidrawAPI: api, adapter: libraryAdapter })
 
@@ -67,7 +72,7 @@ export default function Canvas({ ref, projectId, pageId, theme, onStatus, onThum
       .catch(() => {})
       .then(async () => {
         const content = pending.current
-        if (!content) return
+        if (!content || discarded.current) return
         try {
           await savePage(projectId, pageId, content)
           if (pending.current === content) {
@@ -75,6 +80,7 @@ export default function Canvas({ ref, projectId, pageId, theme, onStatus, onThum
             onStatus({ state: 'saved' })
           }
         } catch (error) {
+          if (discarded.current) return
           onStatus({ state: 'failed', message: messageOf(error) })
           throw error
         }
@@ -85,10 +91,11 @@ export default function Canvas({ ref, projectId, pageId, theme, onStatus, onThum
   const refreshThumb = useCallback(async () => {
     clearTimeout(thumbTimer.current)
     const content = thumbSource.current
-    if (!content) return
+    if (!content || discarded.current) return
     thumbSource.current = undefined
     try {
       const thumb = await makeThumb(content)
+      if (discarded.current) return
       await saveThumb(pageId, thumb)
       onThumb(pageId, thumb)
     } catch (error) {
@@ -118,7 +125,7 @@ export default function Canvas({ ref, projectId, pageId, theme, onStatus, onThum
     if (!fitted.current && api) {
       fitted.current = true
       // First visit to an imported page: show all of it.
-      if (!initial?.view && elements.length) {
+      if (initial?.view?.scrollX === undefined && elements.length) {
         requestAnimationFrame(() =>
           api.scrollToContent(elements, { fitToViewport: true, viewportZoomFactor: 0.85, animate: false }),
         )
@@ -195,6 +202,11 @@ export default function Canvas({ ref, projectId, pageId, theme, onStatus, onThum
     flush: async () => {
       await flush()
       await refreshThumb()
+    },
+    unsaved: () => pending.current && tidy(pending.current),
+    discard: () => {
+      discarded.current = true
+      pending.current = undefined
     },
     insertIcon: async (choice) => {
       await loadLabelFont()

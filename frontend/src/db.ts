@@ -54,6 +54,19 @@ const filesOf = (pageId: string) => IDBKeyRange.bound([pageId, ''], [pageId, '\u
 const fileIdsIn = (elements: readonly ExcalidrawElement[]) =>
   new Set(elements.flatMap((el) => (el.type === 'image' && !el.isDeleted && el.fileId ? [el.fileId as string] : [])))
 
+/** Drops deleted elements, and images that nothing uses any more. */
+export function tidy({ elements, files, view }: PageContent): PageContent {
+  const used = fileIdsIn(elements)
+  return {
+    elements: elements.filter((el) => !el.isDeleted),
+    files: Object.fromEntries(Object.entries(files).filter(([id]) => used.has(id))),
+    view,
+  }
+}
+
+/** Held by the tab that has a project open. */
+export const projectLock = (id: string) => `archidraw-${id}`
+
 export async function listProjects() {
   const projects = await (await dbPromise).getAll('projects')
   return projects.sort((a, b) => b.updatedAt - a.updatedAt)
@@ -83,6 +96,15 @@ export async function updateProject(id: string, change: (project: Project) => Pr
   await tx.store.put(next)
   await tx.done
   return next
+}
+
+/** Deletes a project, unless a tab has it open. */
+export async function deleteClosedProject({ id, name }: Project) {
+  if (!navigator.locks) return deleteProject(id)
+  await navigator.locks.request(projectLock(id), { ifAvailable: true }, async (lock) => {
+    if (!lock) throw new Error(`"${name}" is open in another tab. Close it there, then delete it.`)
+    await deleteProject(id)
+  })
 }
 
 export async function deleteProject(id: string) {
@@ -147,8 +169,7 @@ export async function loadPage(pageId: string): Promise<PageContent> {
 export async function savePage(projectId: string, pageId: string, content: PageContent) {
   const tx = (await dbPromise).transaction(['projects', 'scenes', 'files'], 'readwrite')
   const project = await tx.objectStore('projects').get(projectId)
-  // The page may have been deleted while this save was waiting.
-  if (!project?.pages.some((p) => p.id === pageId)) return
+  if (!project?.pages.some((p) => p.id === pageId)) throw new Error('This page was deleted, so there is nowhere to save it.')
   const elements = content.elements.filter((el) => !el.isDeleted)
   tx.objectStore('scenes').put({ elements, view: content.view }, pageId)
   tx.objectStore('projects').put({ ...project, updatedAt: Date.now() })

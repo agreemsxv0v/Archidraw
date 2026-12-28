@@ -1,17 +1,22 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { ArrowLeft, Download, FileStack, ImagePlus, Moon, PanelLeft, Shapes, Sun } from 'lucide-react'
 import type { Theme } from './App'
 import Canvas, { type CanvasHandle, type SaveStatus } from './Canvas'
-import { addPages, deletePage, getProject, loadPage, loadThumbs, updateProject, type NewPage, type Project } from './db'
+import { addPages, deletePage, getProject, loadPage, loadThumbs, projectLock, updateProject, type NewPage, type Project } from './db'
 import IconsPanel from './IconsPanel'
 import PagesPanel from './PagesPanel'
 import TemplateDialog from './TemplateDialog'
-import { exportPdf, exportPng, exportProjectFile, exportSvg, filesToPages } from './scene'
+import { exportPdf, exportPng, exportProjectFile, exportSvg, filesToPages, type ReadPage } from './scene'
 import { Menu, messageOf, NameInput, pickFiles } from './ui'
 
 const IMAGES = 'image/png,image/jpeg,image/svg+xml,image/webp,image/gif,image/bmp,image/avif'
 
-type Props = { projectId: string; onExit: () => void; theme: Theme; onToggleTheme: () => void }
+export type EditorHandle = {
+  /** Saves first. If that fails, asks whether to leave anyway. */
+  canLeave: () => Promise<boolean>
+}
+
+type Props = { ref: Ref<EditorHandle>; projectId: string; onExit: () => void; theme: Theme; onToggleTheme: () => void }
 
 /**
  * Two tabs editing one project would overwrite each other's work, so only one
@@ -45,7 +50,7 @@ export default function Editor(props: Props) {
       })
     }
     if (navigator.locks) {
-      navigator.locks.request(`archidraw-${projectId}`, { signal: abort.signal }, load).catch((error) => {
+      navigator.locks.request(projectLock(projectId), { signal: abort.signal }, load).catch((error) => {
         if (!abort.signal.aborted) setNotice(messageOf(error))
       })
     } else void load()
@@ -65,7 +70,7 @@ export default function Editor(props: Props) {
   )
 }
 
-function Workspace({ initialProject, onExit, theme, onToggleTheme }: Props & { initialProject: Project }) {
+function Workspace({ ref, initialProject, onExit, theme, onToggleTheme }: Props & { initialProject: Project }) {
   const [project, setProject] = useState(initialProject)
   const [activeId, setActiveId] = useState(initialProject.pages[0].id)
   const [thumbs, setThumbs] = useState<Record<string, string | undefined>>({})
@@ -121,6 +126,23 @@ function Workspace({ initialProject, onExit, theme, onToggleTheme }: Props & { i
       await work()
     })
 
+  /** Exports still work when saving doesn't, as they may be the only way to keep the changes. */
+  const exportWith = (work: (readPage: ReadPage) => Promise<void>) =>
+    attempt(async () => {
+      await canvas.current?.flush().catch(() => {})
+      await work(async (id) => (id === active.id && canvas.current?.unsaved()) || loadPage(id))
+    })
+
+  const canLeave = async () => {
+    try {
+      await canvas.current?.flush()
+      return true
+    } catch (e) {
+      return confirm(`Your latest changes aren't saved. ${messageOf(e)}\n\nLeave and lose them? To keep them, cancel and use Export > Project file.`)
+    }
+  }
+  useImperativeHandle(ref, () => ({ canLeave }))
+
   const insertPages = async (index: number, pages: NewPage[]) => {
     const next = await addPages(project.id, index, pages)
     const added = next.pages.slice(index, index + pages.length)
@@ -162,8 +184,12 @@ function Workspace({ initialProject, onExit, theme, onToggleTheme }: Props & { i
     if (!confirm(`Delete "${project.pages[index].name}"? This can't be undone.`)) return
     attempt(async () => {
       const next = await deletePage(project.id, id)
+      if (id === active.id) {
+        canvas.current?.discard()
+        setStatus({ state: 'saved' })
+        setActiveId(next.pages[Math.min(index, next.pages.length - 1)].id)
+      }
       setProject(next)
-      if (id === active.id) setActiveId(next.pages[Math.min(index, next.pages.length - 1)].id)
     })
   }
 
@@ -180,7 +206,7 @@ function Workspace({ initialProject, onExit, theme, onToggleTheme }: Props & { i
   return (
     <div className="editor">
       <header className="topbar">
-        <button type="button" className="icon-button" aria-label="Back to projects" title="Back to projects" onClick={() => afterSave(onExit)}>
+        <button type="button" className="icon-button" aria-label="Back to projects" title="Back to projects" onClick={async () => (await canLeave()) && onExit()}>
           <ArrowLeft size={18} />
         </button>
         {renaming ? (
@@ -218,10 +244,10 @@ function Workspace({ initialProject, onExit, theme, onToggleTheme }: Props & { i
             label="Export"
             className="button primary"
             items={[
-              { label: 'This page as PNG', run: () => afterSave(() => exportPng(active.id, pageFileName)) },
-              { label: 'This page as SVG', run: () => afterSave(() => exportSvg(active.id, pageFileName)) },
-              { label: 'All pages as PDF', run: () => afterSave(() => exportPdf(project, setProgress)) },
-              { label: 'Project file', hint: 'Editable backup you can open again', run: () => afterSave(() => exportProjectFile(project)) },
+              { label: 'This page as PNG', run: () => exportWith(async (read) => exportPng(await read(active.id), pageFileName)) },
+              { label: 'This page as SVG', run: () => exportWith(async (read) => exportSvg(await read(active.id), pageFileName)) },
+              { label: 'All pages as PDF', run: () => exportWith((read) => exportPdf(project, read, setProgress)) },
+              { label: 'Project file', hint: 'Editable backup you can open again', run: () => exportWith((read) => exportProjectFile(project, read)) },
             ]}
           >
             <Download size={16} /> <span>Export</span>

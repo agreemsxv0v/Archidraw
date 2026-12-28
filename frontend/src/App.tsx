@@ -1,5 +1,6 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import Dashboard from './Dashboard'
+import type { EditorHandle } from './Editor'
 
 // The editor is large, so the project list doesn't wait for it.
 const Editor = lazy(() => import('./Editor'))
@@ -16,11 +17,22 @@ export default function App() {
     return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
   })
 
+  const editor = useRef<EditorHandle>(null)
+  const leaving = useRef(false)
+
   useEffect(() => {
-    const onPop = () => setProjectId(readProjectId())
+    // The address has already changed by now, so put it back if the user decides to stay.
+    const onPop = async () => {
+      if (leaving.current) return
+      leaving.current = true
+      const leave = (await editor.current?.canLeave()) ?? true
+      leaving.current = false
+      if (leave) setProjectId(readProjectId())
+      else if (readProjectId() !== projectId) history.pushState(null, '', `?project=${projectId}`)
+    }
     addEventListener('popstate', onPop)
     return () => removeEventListener('popstate', onPop)
-  }, [])
+  }, [projectId])
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -36,7 +48,7 @@ export default function App() {
   if (!projectId) return <Dashboard onOpen={open} theme={theme} onToggleTheme={toggleTheme} />
   return (
     <Suspense fallback={<p className="notice">Opening project…</p>}>
-      <Editor key={projectId} projectId={projectId} onExit={() => open(null)} theme={theme} onToggleTheme={toggleTheme} />
+      <Editor key={projectId} ref={editor} projectId={projectId} onExit={() => open(null)} theme={theme} onToggleTheme={toggleTheme} />
     </Suspense>
   )
 }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { FolderOpen, LayoutTemplate, Moon, MoreHorizontal, Plus, Sun } from 'lucide-react'
 import type { Theme } from './App'
-import { createProject, deleteProject, listProjects, loadThumbs, updateProject, type NewPage, type Project } from './db'
+import { createProject, deleteClosedProject, listProjects, loadThumbs, updateProject, type NewPage, type Project } from './db'
 import TemplateDialog from './TemplateDialog'
 import { Menu, messageOf, NameInput, pickFiles } from './ui'
 
@@ -146,7 +146,7 @@ export default function Dashboard({ onOpen, theme, onToggleTheme }: {
                           run: () => {
                             if (confirm(`Delete "${project.name}" and all its pages? This can't be undone.`)) {
                               attempt(async () => {
-                                await deleteProject(project.id)
+                                await deleteClosedProject(project)
                                 await refresh()
                               })
                             }

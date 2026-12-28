@@ -9,7 +9,7 @@ import {
 import type { ExcalidrawElementSkeleton } from '@excalidraw/excalidraw/data/transform'
 import type { ExcalidrawElement, FileId } from '@excalidraw/excalidraw/element/types'
 import type { BinaryFileData, BinaryFiles, DataURL } from '@excalidraw/excalidraw/types'
-import { loadPage, type CustomIcon, type IconImage, type NewPage, type PageContent, type Project } from './db'
+import type { CustomIcon, IconImage, NewPage, PageContent, Project, View } from './db'
 
 const MAX_IMAGE_SIDE = 3000
 const MAX_EXPORT_SIDE = 5000
@@ -275,14 +275,12 @@ const requireContent = (page: PageContent) => {
   if (!page.elements.some((el) => !el.isDeleted)) throw new Error('This page is empty. Draw something first.')
 }
 
-export async function exportPng(pageId: string, name: string) {
-  const page = await loadPage(pageId)
+export async function exportPng(page: PageContent, name: string) {
   requireContent(page)
   download((await renderPage(page)).png, `${name}.png`)
 }
 
-export async function exportSvg(pageId: string, name: string) {
-  const page = await loadPage(pageId)
+export async function exportSvg(page: PageContent, name: string) {
   requireContent(page)
   const svg = await exportToSvg({
     elements: page.elements.filter((el) => !el.isDeleted),
@@ -293,13 +291,16 @@ export async function exportSvg(pageId: string, name: string) {
   download(new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml' }), `${name}.svg`)
 }
 
-export async function exportPdf(project: Project, onProgress: (text: string) => void) {
+/** Gets a page's content, including changes that aren't stored yet. */
+export type ReadPage = (pageId: string) => Promise<PageContent>
+
+export async function exportPdf(project: Project, readPage: ReadPage, onProgress: (text: string) => void) {
   const { PDFDocument } = await import('pdf-lib')
   const pdf = await PDFDocument.create()
   pdf.setTitle(project.name)
   for (const [i, meta] of project.pages.entries()) {
     onProgress(`Exporting page ${i + 1} of ${project.pages.length}`)
-    const page = await loadPage(meta.id)
+    const page = await readPage(meta.id)
     if (!page.elements.length) {
       pdf.addPage([BLANK.width * 0.75, BLANK.height * 0.75])
       continue
@@ -313,12 +314,32 @@ export async function exportPdf(project: Project, onProgress: (text: string) => 
   download(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/pdf' }), `${project.name}.pdf`)
 }
 
-export async function exportProjectFile(project: Project) {
+export async function exportProjectFile(project: Project, readPage: ReadPage) {
   const pages = []
-  for (const { id, name } of project.pages) pages.push({ name, ...(await loadPage(id)) })
+  for (const { id, name } of project.pages) pages.push({ name, ...(await readPage(id)) })
   const json = JSON.stringify({ type: 'archidraw', version: 1, name: project.name, pages })
   download(new Blob([json], { type: 'application/json' }), `${project.name}.archidraw`)
 }
+
+/** Keeps only the saved view settings that make sense, as a damaged file could break the editor. */
+function readView(raw: Record<string, unknown> | null | undefined): View {
+  const { scrollX, scrollY, viewBackgroundColor, gridModeEnabled } = raw ?? {}
+  const zoom = (raw?.zoom as { value?: unknown } | null | undefined)?.value
+  const view: View = {}
+  if (Number.isFinite(scrollX) && Number.isFinite(scrollY) && typeof zoom === 'number' && zoom >= 0.1 && zoom <= 30) {
+    Object.assign(view, { scrollX, scrollY, zoom: { value: zoom } })
+  }
+  if (typeof viewBackgroundColor === 'string') view.viewBackgroundColor = viewBackgroundColor
+  if (typeof gridModeEnabled === 'boolean') view.gridModeEnabled = gridModeEnabled
+  return view
+}
+
+const readFiles = (raw: unknown): BinaryFiles =>
+  Object.fromEntries(
+    Object.entries((raw ?? {}) as Record<string, Partial<BinaryFileData> | null>).filter(
+      ([id, file]) => file?.id === id && typeof file.dataURL === 'string' && file.dataURL.startsWith('data:image/'),
+    ),
+  ) as BinaryFiles
 
 export async function readProjectFile(file: File): Promise<{ name: string; pages: NewPage[] }> {
   const invalid = () => new Error(`"${file.name}" isn't an Archidraw project file.`)
@@ -333,11 +354,17 @@ export async function readProjectFile(file: File): Promise<{ name: string; pages
   const pages: NewPage[] = []
   for (const [i, raw] of data.pages.entries()) {
     if (!Array.isArray(raw?.elements)) throw invalid()
+    let elements
+    try {
+      elements = restoreElements(raw.elements, null)
+    } catch {
+      throw invalid()
+    }
     const page: NewPage = {
       name: String(raw.name || `Page ${i + 1}`),
-      elements: restoreElements(raw.elements, null),
-      files: (raw.files ?? {}) as BinaryFiles,
-      view: raw.view,
+      elements,
+      files: readFiles(raw.files),
+      view: readView(raw.view),
     }
     page.thumb = await makeThumb(page)
     pages.push(page)
