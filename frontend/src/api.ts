@@ -13,6 +13,9 @@ export type RemoteProject = {
 }
 export type RemoteScene = { version: number; scene: { elements: PageContent['elements']; view: View | null } }
 
+export type Share = { share_id: string | null }
+export type SharedProject = { name: string; pages: RemotePage[] }
+
 /** The server answered, and the answer was no. */
 export class ApiError extends Error {
   status: number
@@ -66,6 +69,11 @@ const toDataUrl = (blob: Blob) =>
     reader.readAsDataURL(blob)
   })
 
+async function image(path: string, id: string): Promise<BinaryFileData> {
+  const blob = await (await request('GET', path)).blob()
+  return { id, dataURL: await toDataUrl(blob), mimeType: blob.type, created: Date.now() } as BinaryFileData
+}
+
 export const api = {
   me: () => json<User>('GET', '/auth/me'),
   login: (email: string, password: string) => json<User>('POST', '/auth/login', { email, password }),
@@ -77,6 +85,7 @@ export const api = {
   sendConfirmation: (email?: string) => json<User>('POST', '/auth/confirm/send', { email }),
   confirm: (token: string) => request('POST', '/auth/confirm', JSON.stringify({ token })),
   logout: () => request('POST', '/auth/logout'),
+  deleteAccount: (password: string) => request('POST', '/auth/delete', JSON.stringify({ password })),
 
   listProjects: () => json<RemoteProject[]>('GET', '/projects'),
   getProject: (id: string) => json<RemoteProject>('GET', `/projects/${id}`),
@@ -92,8 +101,15 @@ export const api = {
     const blob = await (await fetch(dataURL)).blob()
     await request('PUT', `/projects/${projectId}/files/${id}`, blob, mimeType)
   },
-  getFile: async (projectId: string, id: string): Promise<BinaryFileData> => {
-    const blob = await (await request('GET', `/projects/${projectId}/files/${id}`)).blob()
-    return { id, dataURL: await toDataUrl(blob), mimeType: blob.type, created: Date.now() } as BinaryFileData
-  },
+  getFile: (projectId: string, id: string) => image(`/projects/${projectId}/files/${id}`, id),
+
+  /** The id in a project's view-only link, or null if it isn't shared. */
+  getShare: (projectId: string) => json<Share>('GET', `/projects/${projectId}/share`),
+  share: (projectId: string) => json<Share>('PUT', `/projects/${projectId}/share`),
+  unshare: (projectId: string) => request('DELETE', `/projects/${projectId}/share`),
+
+  // For anyone with the link.
+  getShared: (shareId: string) => json<SharedProject>('GET', `/shared/${shareId}`),
+  getSharedPage: (shareId: string, pageId: string) => json<RemoteScene>('GET', `/shared/${shareId}/pages/${pageId}`),
+  getSharedFile: (shareId: string, id: string) => image(`/shared/${shareId}/files/${id}`, id),
 }

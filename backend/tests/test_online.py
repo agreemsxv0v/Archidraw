@@ -68,7 +68,8 @@ def test_signups_are_limited_per_visitor(browser, monkeypatch):
     client = browser()
     secret = {"X-Proxy-Secret": "hush"}
     # Addresses in one IPv6 block are the same visitor, whichever servers come after it.
-    codes = [signup(client, n, **secret, **{"X-Forwarded-For": f"2001:db8::{n + 1:x}, 10.0.0.{n}"}) for n in range(11)]
+    addresses = [f"2001:db8::{n + 1:x}, 10.0.0.{n}" for n in range(11)]
+    codes = [signup(client, n, **secret, **{"X-Forwarded-For": ip}) for n, ip in enumerate(addresses)]
     assert codes == [201] * 10 + [429]
     assert signup(client, 12, **secret, **{"X-Forwarded-For": "203.0.113.9, 10.0.0.1"}) == 201
 

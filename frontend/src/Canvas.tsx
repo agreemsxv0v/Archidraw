@@ -266,7 +266,7 @@ export default function Canvas({ ref, projectId, pageId, theme, onStatus, onThum
       <Excalidraw
         excalidrawAPI={setApi}
         initialData={{ elements: initial.elements, files: initial.files, appState: { ...drawingStyle, ...initial.view } }}
-        renderTopRightUI={(isMobile, state) => (api && !isMobile ? <ArrowStyles api={api} state={state} /> : null)}
+        renderTopRightUI={(isMobile, state) => (api ? <ArrowStyles api={api} state={state} compact={isMobile} /> : null)}
         onChange={onChange}
         theme={theme}
         autoFocus

@@ -6,6 +6,7 @@ answer is 409 and nothing is overwritten.
 
 import json
 import re
+import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 from uuid import UUID, uuid4
@@ -18,11 +19,13 @@ from sqlalchemy.orm import Session, selectinload
 from ..config import settings
 from ..db import Db
 from ..models import Page, Project, StoredFile, User
-from ..schemas import ProjectIn, ProjectOut, SceneIn, SceneSaved
+from ..schemas import ProjectIn, ProjectOut, SceneIn, SceneSaved, SharedProjectOut, ShareOut
 from ..security import CurrentUser, current_user
 from ..storage import discard, storage
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
+# For anyone with the link, logged in or not. Read only.
+shared = APIRouter(prefix="/api/shared", tags=["shared"])
 
 IMAGE_TYPES = {
     "image/png", "image/jpeg", "image/svg+xml", "image/webp", "image/gif", "image/bmp", "image/avif",
@@ -43,6 +46,16 @@ def own_project(db: Session, user: User, project_id: UUID, lock: bool = False) -
     if not project:
         raise NOT_FOUND
     return project
+
+
+def shared_project(share_id: str, db: Db) -> Project:
+    project = db.scalar(select(Project).where(Project.share_id == share_id))
+    if not project:
+        raise HTTPException(404, "This link doesn't work any more. Ask its owner for a new one.")
+    return project
+
+
+SharedProject = Annotated[Project, Depends(shared_project)]
 
 
 def lock_user(db: Session, user: User) -> None:
@@ -140,9 +153,50 @@ def delete_project(project_id: UUID, user: CurrentUser, db: Db, after: Backgroun
     after.add_task(discard, keys)
 
 
+@router.get("/{project_id}/share")
+def get_share(project_id: UUID, user: CurrentUser, db: Db) -> ShareOut:
+    return ShareOut(share_id=own_project(db, user, project_id).share_id)
+
+
+@router.put("/{project_id}/share")
+def share_project(project_id: UUID, user: CurrentUser, db: Db) -> ShareOut:
+    """Sharing again gives the same link."""
+    project = own_project(db, user, project_id, lock=True)
+    project.share_id = project.share_id or secrets.token_urlsafe(24)
+    db.commit()
+    return ShareOut(share_id=project.share_id)
+
+
+@router.delete("/{project_id}/share", status_code=204)
+def unshare_project(project_id: UUID, user: CurrentUser, db: Db) -> None:
+    """The old link never works again: sharing later makes a new one."""
+    own_project(db, user, project_id, lock=True).share_id = None
+    db.commit()
+
+
 @router.get("/{project_id}/pages/{page_id}")
 def get_page(project_id: UUID, page_id: UUID, user: CurrentUser, db: Db) -> Response:
     own_project(db, user, project_id)
+    return page_response(db, project_id, page_id)
+
+
+@shared.get("/{share_id}")
+def get_shared_project(project: SharedProject) -> SharedProjectOut:
+    return SharedProjectOut.model_validate(project)
+
+
+@shared.get("/{share_id}/pages/{page_id}")
+def get_shared_page(project: SharedProject, page_id: UUID, db: Db) -> Response:
+    return page_response(db, project.id, page_id)
+
+
+@shared.get("/{share_id}/files/{file_id}")
+def get_shared_file(project: SharedProject, file_id: FileId, db: Db) -> Response:
+    # Not kept for long, as sharing can be stopped.
+    return file_response(db, project.id, file_id, "private, max-age=600")
+
+
+def page_response(db: Session, project_id: UUID, page_id: UUID) -> Response:
     row = db.execute(
         select(Page.version, Page.scene).where(Page.id == page_id, Page.project_id == project_id)
     ).first()
@@ -237,6 +291,10 @@ def save_file(
 @router.get("/{project_id}/files/{file_id}")
 def get_file(project_id: UUID, file_id: FileId, user: CurrentUser, db: Db) -> Response:
     own_project(db, user, project_id)
+    return file_response(db, project_id, file_id, "private, max-age=31536000, immutable")
+
+
+def file_response(db: Session, project_id: UUID, file_id: str, cache: str) -> Response:
     file = db.get(StoredFile, (project_id, file_id))
     data = file and storage.get(file.key)
     if not file or data is None:
@@ -248,6 +306,6 @@ def get_file(project_id: UUID, file_id: FileId, user: CurrentUser, db: Db) -> Re
         headers={
             "Content-Disposition": "attachment",
             "Content-Security-Policy": "default-src 'none'; sandbox",
-            "Cache-Control": "private, max-age=31536000, immutable",
+            "Cache-Control": cache,
         },
     )

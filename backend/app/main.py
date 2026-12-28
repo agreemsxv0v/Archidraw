@@ -69,6 +69,7 @@ async def invalid(_: Request, error: RequestValidationError):
 
 app.include_router(auth.router)
 app.include_router(projects.router)
+app.include_router(projects.shared)
 
 
 @app.get("/api/health")

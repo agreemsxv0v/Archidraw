@@ -35,10 +35,17 @@ const LINES = {
 }
 
 /** Toggles that change the selected arrows, or set up the arrow tool if none are selected. */
-export default function ArrowStyles({ api, state }: { api: ExcalidrawImperativeAPI; state: UIAppState }) {
+export default function ArrowStyles({ api, state, compact }: {
+  api: ExcalidrawImperativeAPI
+  state: UIAppState
+  /** Little room, so only shown while working with arrows. */
+  compact: boolean
+}) {
   const selected = api
     .getSceneElements()
     .filter((el) => el.type === 'arrow' && !el.locked && state.selectedElementIds[el.id]) as ExcalidrawArrowElement[]
+
+  if (compact && !selected.length && state.activeTool.type !== 'arrow') return null
 
   const isDouble = selected.length ? selected.every((el) => el.startArrowhead && el.endArrowhead) : !!state.currentItemStartArrowhead
   const isDashed = selected.length ? selected.every((el) => el.strokeStyle === 'dashed') : state.currentItemStrokeStyle === 'dashed'

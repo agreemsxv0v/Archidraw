@@ -59,6 +59,8 @@ class Project(Base):
     version: Mapped[int] = mapped_column(default=1)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    # Anyone who has it can view the project. Kept readable, so its owner can copy the link again.
+    share_id: Mapped[str | None] = mapped_column(String(64), unique=True)
     pages: Mapped[list[Page]] = relationship(
         order_by="Page.position", cascade="all, delete-orphan", passive_deletes=True
     )

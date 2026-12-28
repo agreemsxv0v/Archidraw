@@ -1,0 +1,163 @@
+import { useEffect, useRef, useState } from 'react'
+import { ArrowLeft, CopyPlus, Moon, Sun } from 'lucide-react'
+import { Excalidraw, restoreElements } from '@excalidraw/excalidraw'
+import '@excalidraw/excalidraw/index.css'
+import type { BinaryFiles, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types'
+import { api, ApiError, type SharedProject } from './api'
+import type { Theme } from './App'
+import { createProject, fileIdsIn, type NewPage, type PageContent } from './db'
+import { makeThumb } from './scene'
+import { messageOf } from './ui'
+
+async function fetchPage(shareId: string, pageId: string): Promise<PageContent> {
+  const { scene } = await api.getSharedPage(shareId, pageId)
+  const elements = restoreElements(scene.elements, null)
+  const files: BinaryFiles = {}
+  await Promise.all(
+    [...fileIdsIn(elements)].map(async (id) => {
+      try {
+        files[id] = await api.getSharedFile(shareId, id)
+      } catch (error) {
+        // An image that hasn't been uploaded yet shouldn't hide the rest.
+        if (!(error instanceof ApiError && error.status === 404)) throw error
+      }
+    }),
+  )
+  return { elements, files, view: { viewBackgroundColor: scene.view?.viewBackgroundColor } }
+}
+
+/** A shared project, seen by someone with its link. */
+export default function Viewer({ shareId, onExit, onOpen, theme, onToggleTheme }: {
+  shareId: string
+  onExit: () => void
+  onOpen: (projectId: string) => void
+  theme: Theme
+  onToggleTheme: () => void
+}) {
+  const [project, setProject] = useState<SharedProject>()
+  const [pageId, setPageId] = useState<string>()
+  const [shown, setShown] = useState<{ id: string; content: PageContent }>()
+  const [copying, setCopying] = useState(false)
+  const [error, setError] = useState<string>()
+
+  useEffect(() => {
+    let current = true
+    api.getShared(shareId).then(
+      (found) => {
+        if (!current) return
+        setProject(found)
+        setPageId(found.pages[0]?.id)
+      },
+      (e) => current && setError(messageOf(e)),
+    )
+    return () => {
+      current = false
+    }
+  }, [shareId])
+
+  useEffect(() => {
+    if (!pageId) return
+    let current = true
+    fetchPage(shareId, pageId).then(
+      (content) => current && setShown({ id: pageId, content }),
+      (e) => current && setError(messageOf(e)),
+    )
+    return () => {
+      current = false
+    }
+  }, [shareId, pageId])
+
+  const copy = async () => {
+    setCopying(true)
+    setError(undefined)
+    try {
+      const pages: NewPage[] = []
+      for (const { id, name } of project!.pages) {
+        const content = shown?.id === id ? shown.content : await fetchPage(shareId, id)
+        pages.push({ ...content, name, thumb: await makeThumb(content) })
+      }
+      onOpen((await createProject(project!.name, pages)).id)
+    } catch (e) {
+      setError(messageOf(e))
+      setCopying(false)
+    }
+  }
+
+  return (
+    <div className="editor viewer">
+      <header className="topbar">
+        <button type="button" className="icon-button" aria-label="Go to Archidraw" title="Go to Archidraw" onClick={onExit}>
+          <ArrowLeft size={18} />
+        </button>
+        <strong className="project-name">{project?.name ?? 'Shared project'}</strong>
+        <span className="status">View only</span>
+        <div className="actions">
+          <button type="button" className="icon-button" onClick={onToggleTheme} aria-label={theme === 'dark' ? 'Use light theme' : 'Use dark theme'}>
+            {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+          </button>
+          {project && (
+            <button type="button" className="button" aria-label="Save a copy" title="Save a copy to your own projects" disabled={copying} onClick={copy}>
+              <CopyPlus size={16} /> <span>{copying ? 'Copying…' : 'Save a copy'}</span>
+            </button>
+          )}
+        </div>
+      </header>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {project && project.pages.length > 1 && (
+        <nav className="page-tabs" aria-label="Pages">
+          {project.pages.map(({ id, name }) => (
+            <button
+              key={id}
+              type="button"
+              aria-current={id === pageId ? 'page' : undefined}
+              onClick={() => {
+                setError(undefined)
+                setPageId(id)
+              }}
+            >
+              {name}
+            </button>
+          ))}
+        </nav>
+      )}
+      <div className="workspace">
+        <main>
+          {shown && shown.id === pageId ? (
+            <Picture key={shown.id} content={shown.content} theme={theme} />
+          ) : (
+            !error && (
+              <p className="notice" role="status">
+                Opening… This can take a minute if the server was asleep.
+              </p>
+            )
+          )}
+        </main>
+      </div>
+    </div>
+  )
+}
+
+function Picture({ content, theme }: { content: PageContent; theme: Theme }) {
+  const [canvas, setCanvas] = useState<ExcalidrawImperativeAPI | null>(null)
+  const fitted = useRef(false)
+  if (!content.elements.length) return <p className="notice">This page is empty.</p>
+  return (
+    <div className="canvas">
+      <Excalidraw
+        excalidrawAPI={setCanvas}
+        initialData={{ elements: content.elements, files: content.files, appState: content.view }}
+        viewModeEnabled
+        theme={theme}
+        onChange={(elements) => {
+          if (fitted.current || !canvas) return
+          fitted.current = true
+          requestAnimationFrame(() => canvas.scrollToContent(elements, { fitToViewport: true, viewportZoomFactor: 0.9, animate: false }))
+        }}
+      />
+    </div>
+  )
+}

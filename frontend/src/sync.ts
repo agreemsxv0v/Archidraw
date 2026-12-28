@@ -484,6 +484,43 @@ export const resetPassword = (token: string, password: string) => changeUser(() 
 export const sendConfirmation = async (email?: string) => update({ user: await api.sendConfirmation(email) })
 export const logout = () => changeUser(() => api.logout().then(() => null))
 
+/** Projects stay in this browser, as if they had never been in an account. */
+export const deleteAccount = (password: string) =>
+  changeUser(async () => {
+    const userId = state.user?.id
+    await api.deleteAccount(password)
+    const tx = (await dbPromise).transaction('sync', 'readwrite')
+    for (const entry of await tx.store.getAll()) if (entry.userId === userId) tx.store.delete(entry.id)
+    await tx.done
+    return null
+  })
+
+function nextRun() {
+  const { runs } = state
+  return new Promise<void>((resolve, reject) => {
+    const stop = subscribe(() => {
+      if (state.runs === runs) return
+      stop()
+      if (state.phase === 'offline') reject(new Unreachable())
+      else resolve()
+    })
+    requestSync()
+  })
+}
+
+/** For work on the cloud's copy of a project. If there is none yet, sends it first. */
+export async function onceInCloud<T>(work: () => Promise<T>): Promise<T> {
+  for (let tries = 0; tries < 3; tries++) {
+    try {
+      return await work()
+    } catch (error) {
+      if (!isStatus(error, 404)) throw error
+    }
+    await nextRun()
+  }
+  throw new Error(state.message ?? "This project isn't in your account yet. Please try again in a minute.")
+}
+
 /** Begins listening for reasons to sync. Returns a function that stops it. */
 export function startSync() {
   const onChange = () => requestSync(EDIT_DELAY)

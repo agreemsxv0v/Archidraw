@@ -45,6 +45,10 @@ class SendConfirmation(BaseModel):
     email: Email | None = None
 
 
+class DeleteAccount(BaseModel):
+    password: str = Field(max_length=200)
+
+
 class Token(BaseModel):
     token: str = Field(max_length=100)
 
@@ -97,6 +101,18 @@ class ProjectOut(Out):
     version: int
     created_at: datetime
     updated_at: datetime
+    pages: list[PageOut]
+
+
+class ShareOut(BaseModel):
+    # Empty when the project isn't shared.
+    share_id: str | None
+
+
+class SharedProjectOut(Out):
+    """What visitors see. Says nothing about the owner."""
+
+    name: str
     pages: list[PageOut]
 
 

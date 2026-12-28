@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { X } from 'lucide-react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 
 export type MenuItem = { label: string; hint?: string; danger?: boolean; disabled?: boolean; run: () => void }
 
@@ -65,6 +66,45 @@ export function Menu({ label, className, children, items }: {
         </div>
       )}
     </div>
+  )
+}
+
+/** A small window over the page. */
+export function Dialog({ title, wide, onClose, children }: { title: string; wide?: boolean; onClose: () => void; children: ReactNode }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const titleId = useId()
+
+  useEffect(() => {
+    const element = dialog.current!
+    element.showModal()
+    element.querySelector('input')?.focus()
+    return () => element.close()
+  }, [])
+
+  return (
+    <dialog
+      ref={dialog}
+      className={wide ? 'dialog' : 'dialog account-dialog'}
+      aria-labelledby={titleId}
+      // Keeps typing here from reaching the drawing's shortcuts.
+      onKeyDown={(e) => e.stopPropagation()}
+      // Only where a stray click can't lose something typed.
+      onClick={(e) => wide && e.target === dialog.current && onClose()}
+      onCancel={(e) => {
+        e.preventDefault()
+        onClose()
+      }}
+    >
+      <div className="dialog-body">
+        <header>
+          <h2 id={titleId}>{title}</h2>
+          <button type="button" className="icon-button" aria-label="Close" onClick={onClose}>
+            <X size={18} />
+          </button>
+        </header>
+        {children}
+      </div>
+    </dialog>
   )
 }
 

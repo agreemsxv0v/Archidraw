@@ -24,10 +24,15 @@ Then open http://localhost:5173. Drawing works without the backend; to log in an
 | `src/api.ts` | Requests to the backend |
 | `src/sync.ts` | Keeps projects here and in the account in step |
 | `src/merge.ts` | Rules for combining changes from two devices |
-| `src/Account.tsx` | Log in, sign up and sync status |
+| `src/Account.tsx` | Log in, sign up, sync status and deleting the account |
+| `src/ShareDialog.tsx` | Making and stopping view-only links |
+| `src/Viewer.tsx` | What people with such a link see |
 | `src/ErrorBoundary.tsx` | What is shown after a crash |
 | `scripts/copy-assets.mjs` | Copies fonts and PDF data into `public/vendor` before dev and build |
+| `scripts/offline.ts`, `scripts/sw.js` | Keeps the app in the browser, so it opens without internet |
 
 Projects are always saved in the browser first. When logged in, they are also copied to the account. If a page changes on two devices at once, both versions are kept. Export > Project file makes a separate backup.
+
+The build also makes the app work without internet: `sw.js` keeps the files that drawing needs. There is no `sw.js` with `npm run dev`; to try it, use `npm run build` and `npm run preview`.
 
 Online, `/api` must reach the backend from the same address as the site, because the login cookie belongs to that address.

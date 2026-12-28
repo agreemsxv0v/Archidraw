@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
-import { ArrowLeft, Download, FileStack, ImagePlus, Moon, PanelLeft, Shapes, Sun } from 'lucide-react'
+import { ArrowLeft, Download, FileStack, ImagePlus, Moon, PanelLeft, Share2, Shapes, Sun } from 'lucide-react'
 import type { Theme } from './App'
 import Canvas, { type CanvasHandle, type SaveStatus } from './Canvas'
 import { addPages, deletePage, getProject, loadPage, loadThumbs, projectLock, updateProject, type NewPage, type Project } from './db'
 import { SyncStatus } from './Account'
 import IconsPanel from './IconsPanel'
 import PagesPanel from './PagesPanel'
+import ShareDialog from './ShareDialog'
 import TemplateDialog from './TemplateDialog'
 import { exportPdf, exportPng, exportProjectFile, exportSvg, filesToPages, type ReadPage } from './scene'
 import { Menu, messageOf, NameInput, pickFiles } from './ui'
@@ -79,6 +80,7 @@ function Workspace({ ref, initialProject, onExit, theme, onToggleTheme }: Props 
   const [status, setStatus] = useState<SaveStatus>({ state: 'saved' })
   const [renaming, setRenaming] = useState(false)
   const [choosing, setChoosing] = useState(false)
+  const [sharing, setSharing] = useState(false)
   const [progress, setProgress] = useState<string>()
   const [error, setError] = useState<string>()
   const canvas = useRef<CanvasHandle>(null)
@@ -229,8 +231,11 @@ function Workspace({ ref, initialProject, onExit, theme, onToggleTheme }: Props 
         </span>
         <SyncStatus projectId={project.id} />
         <div className="actions">
-          <button type="button" className="icon-button" onClick={onToggleTheme} aria-label={theme === 'dark' ? 'Use light theme' : 'Use dark theme'}>
+          <button type="button" className="icon-button theme" onClick={onToggleTheme} aria-label={theme === 'dark' ? 'Use light theme' : 'Use dark theme'}>
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+          </button>
+          <button type="button" className="button" aria-label="Share" title="Share a view-only link" onClick={() => afterSave(() => setSharing(true))}>
+            <Share2 size={16} /> <span>Share</span>
           </button>
           <Menu
             label="Import"
@@ -264,6 +269,7 @@ function Workspace({ ref, initialProject, onExit, theme, onToggleTheme }: Props 
         </p>
       )}
 
+      {sharing && <ShareDialog projectId={project.id} onClose={() => setSharing(false)} />}
       {choosing && (
         <TemplateDialog
           onClose={() => setChoosing(false)}

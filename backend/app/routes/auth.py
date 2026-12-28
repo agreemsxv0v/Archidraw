@@ -7,8 +7,8 @@ from sqlalchemy.exc import IntegrityError
 from .. import mail
 from ..config import settings
 from ..db import Db
-from ..models import EmailToken, LoginSession, User
-from ..schemas import Forgot, Login, Reset, SendConfirmation, Signup, Token, UserOut
+from ..models import EmailToken, LoginSession, Project, StoredFile, User
+from ..schemas import DeleteAccount, Forgot, Login, Reset, SendConfirmation, Signup, Token, UserOut
 from ..security import (
     ClientIp,
     CurrentUser,
@@ -26,6 +26,7 @@ from ..security import (
     start_session,
     use_email_token,
 )
+from ..storage import discard
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -102,6 +103,25 @@ def login(body: Login, db: Db, response: Response, ip: ClientIp) -> UserOut:
 @router.post("/logout", status_code=204)
 def logout(db: Db, response: Response, token: SessionToken = None) -> None:
     end_session(db, token, response)
+
+
+@router.post("/delete", status_code=204)
+def delete_account(
+    body: DeleteAccount, user: CurrentUser, db: Db, response: Response, after: BackgroundTasks
+) -> None:
+    """Deletes the user and everything of theirs: projects, images, links and logins."""
+    login_limiter.hit(user.email)
+    if not check_password(user, body.password):
+        raise HTTPException(403, "Wrong password.")
+    login_limiter.clear(user.email)
+    # Waits for uploads in progress, so none can leave an image behind.
+    db.execute(select(User.id).where(User.id == user.id).with_for_update())
+    owned = select(Project.id).where(Project.user_id == user.id)
+    keys = list(db.scalars(select(StoredFile.key).where(StoredFile.project_id.in_(owned))))
+    db.execute(delete(User).where(User.id == user.id))
+    db.commit()
+    after.add_task(discard, keys)
+    end_session(db, None, response)
 
 
 @router.get("/me")

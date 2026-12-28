@@ -6,13 +6,17 @@ import { startSync } from './sync'
 
 // The editor is large, so the project list doesn't wait for it.
 const Editor = lazy(() => import('./Editor'))
+const Viewer = lazy(() => import('./Viewer'))
 
 export type Theme = 'light' | 'dark'
 
 const readProjectId = () => new URLSearchParams(location.search).get('project')
+// After the #, so the link's secret stays out of server logs.
+const readShareId = () => /^#share=([\w-]+)$/.exec(location.hash)?.[1]
 
 export default function App() {
   const [projectId, setProjectId] = useState(readProjectId)
+  const [shareId, setShareId] = useState(readShareId)
   const [theme, setTheme] = useState<Theme>(() => {
     const saved = localStorage.getItem('archidraw-theme')
     if (saved === 'light' || saved === 'dark') return saved
@@ -31,7 +35,10 @@ export default function App() {
       leaving.current = true
       const leave = (await editor.current?.canLeave()) ?? true
       leaving.current = false
-      if (leave) setProjectId(readProjectId())
+      if (leave) {
+        setProjectId(readProjectId())
+        setShareId(readShareId())
+      }
       else if (readProjectId() !== projectId) history.pushState(null, '', `?project=${projectId}`)
     }
     addEventListener('popstate', onPop)
@@ -45,10 +52,20 @@ export default function App() {
 
   const open = (id: string | null) => {
     history.pushState(null, '', id ? `?project=${id}` : location.pathname)
-    blend(() => setProjectId(id))
+    blend(() => {
+      setProjectId(id)
+      setShareId(undefined)
+    })
   }
   const toggleTheme = () => blend(() => setTheme((t) => (t === 'dark' ? 'light' : 'dark')))
 
+  if (shareId) {
+    return (
+      <Suspense fallback={<p className="notice">Opening…</p>}>
+        <Viewer key={shareId} shareId={shareId} onExit={() => open(null)} onOpen={open} theme={theme} onToggleTheme={toggleTheme} />
+      </Suspense>
+    )
+  }
   if (!projectId) return <Dashboard onOpen={open} theme={theme} onToggleTheme={toggleTheme} />
   return (
     <div className="stage">

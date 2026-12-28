@@ -26,8 +26,8 @@ While developing, emails aren't sent: they are printed where the server runs, li
 | File | Purpose |
 |---|---|
 | `app/main.py` | App setup, request size limit, protection from other sites |
-| `app/routes/auth.py` | Sign up, log in, reset a password, confirm an email |
-| `app/routes/projects.py` | Projects, pages and images |
+| `app/routes/auth.py` | Sign up, log in, reset a password, confirm an email, delete an account |
+| `app/routes/projects.py` | Projects, pages and images, and view-only links to them |
 | `app/security.py` | Password hashing, sessions, login limits |
 | `app/mail.py` | Sending email |
 | `app/models.py` | Database tables |
