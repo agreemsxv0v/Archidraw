@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
-import { ArrowLeft, Download, FileStack, History, ImagePlus, MessageSquare, Moon, PanelLeft, Share2, Shapes, Sun } from 'lucide-react'
+import { ArrowLeft, Download, FileStack, History, ImagePlus, MessageSquare, Moon, PanelLeft, Play, Share2, Shapes, Sun } from 'lucide-react'
 import { api, ApiError } from './api'
 import type { Theme } from './App'
 import Canvas, { type CanvasHandle, type SaveStatus } from './Canvas'
@@ -93,6 +93,7 @@ function Workspace({ ref, initialProject, onExit, theme, onToggleTheme }: Props 
   const [choosing, setChoosing] = useState(false)
   const [writing, setWriting] = useState(false)
   const [sharing, setSharing] = useState(false)
+  const [playing, setPlaying] = useState(false)
   const [progress, setProgress] = useState<string>()
   const [error, setError] = useState<string>()
   const { user, comments: counts } = useSync()
@@ -122,6 +123,7 @@ function Workspace({ ref, initialProject, onExit, theme, onToggleTheme }: Props 
     return () => removeEventListener('keydown', onKeyDown, true)
   }, [])
 
+  const stop = useCallback(() => setPlaying(false), [])
   const onThumb = useCallback((id: string, thumb: string | undefined) => setThumbs((t) => ({ ...t, [id]: thumb })), [])
 
   const attempt = async (work: () => Promise<void>) => {
@@ -270,6 +272,9 @@ function Workspace({ ref, initialProject, onExit, theme, onToggleTheme }: Props 
           <button type="button" className="icon-button theme" onClick={onToggleTheme} aria-label={theme === 'dark' ? 'Use light theme' : 'Use dark theme'}>
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
           </button>
+          <button type="button" className="button" aria-label="Play" title="Show how data flows along your arrows" aria-pressed={playing} onClick={() => setPlaying(!playing)}>
+            <Play size={16} /> <span>Play</span>
+          </button>
           <button type="button" className="button" aria-label="Share" title="Share a view-only link" onClick={() => afterSave(() => setSharing(true))}>
             <Share2 size={16} /> <span>Share</span>
           </button>
@@ -396,7 +401,7 @@ function Workspace({ ref, initialProject, onExit, theme, onToggleTheme }: Props 
           </aside>
         )}
         <main>
-          <Canvas key={`${active.id} ${reload}`} ref={canvas} projectId={project.id} pageId={active.id} theme={theme} onStatus={setStatus} onThumb={onThumb} />
+          <Canvas key={`${active.id} ${reload}`} ref={canvas} projectId={project.id} pageId={active.id} theme={theme} playing={playing} onStop={stop} onStatus={setStatus} onThumb={onThumb} />
           {progress && <div className="progress" role="status">{progress}</div>}
         </main>
       </div>

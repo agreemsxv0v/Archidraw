@@ -9,6 +9,7 @@ import type { Theme } from './App'
 import ArrowStyles, { loadDrawingStyle, saveDrawingStyle } from './ArrowStyles'
 import { libraryAdapter, loadPage, savePage, saveThumb, tidy, type PageContent } from './db'
 import { ICON_DRAG_TYPE } from './IconsPanel'
+import PlayLayer from './PlayLayer'
 import { loadLabelFont, makeThumb, NODE, placeImages, placeNode, type IconChoice, type Placed } from './scene'
 import { messageOf } from './ui'
 
@@ -31,11 +32,13 @@ export type CanvasHandle = {
 const SAVE_DELAY = 500
 const THUMB_DELAY = 1500
 
-export default function Canvas({ ref, projectId, pageId, theme, onStatus, onThumb }: {
+export default function Canvas({ ref, projectId, pageId, theme, playing, onStop, onStatus, onThumb }: {
   ref: Ref<CanvasHandle>
   projectId: string
   pageId: string
   theme: Theme
+  playing: boolean
+  onStop: () => void
   onStatus: (status: SaveStatus) => void
   onThumb: (pageId: string, thumb: string | undefined) => void
 }) {
@@ -291,7 +294,7 @@ export default function Canvas({ ref, projectId, pageId, theme, onStatus, onThum
 
   return (
     <div
-      className="canvas"
+      className={playing ? 'canvas playing' : 'canvas'}
       ref={wrapper}
       onPointerDownCapture={() => (boxBefore.current = textBox())}
       onTouchEndCapture={openKeyboard}
@@ -304,6 +307,8 @@ export default function Canvas({ ref, projectId, pageId, theme, onStatus, onThum
         renderTopRightUI={(isMobile, state) => (api ? <ArrowStyles api={api} state={state} compact={isMobile} /> : null)}
         onChange={onChange}
         theme={theme}
+        // Nothing can be changed by accident while showing it to someone.
+        viewModeEnabled={playing || undefined}
         autoFocus
         handleKeyboardGlobally={false}
         UIOptions={{
@@ -318,6 +323,7 @@ export default function Canvas({ ref, projectId, pageId, theme, onStatus, onThum
           <MainMenu.DefaultItems.ChangeCanvasBackground />
         </MainMenu>
       </Excalidraw>
+      {playing && api && <PlayLayer api={api} onStop={onStop} />}
     </div>
   )
 }

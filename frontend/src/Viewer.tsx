@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, CopyPlus, MessageSquare, Moon, Sun } from 'lucide-react'
+import { ArrowLeft, CopyPlus, MessageSquare, Moon, Play, Sun } from 'lucide-react'
 import { Excalidraw, restoreElements } from '@excalidraw/excalidraw'
 import '@excalidraw/excalidraw/index.css'
 import type { BinaryFiles, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types'
@@ -7,6 +7,7 @@ import { api, ApiError, type SharedProject } from './api'
 import type { Theme } from './App'
 import CommentsPanel from './CommentsPanel'
 import { createProject, fileIdsIn, type NewPage, type PageContent } from './db'
+import PlayLayer from './PlayLayer'
 import { makeThumb } from './scene'
 import { useSync } from './sync'
 import { messageOf } from './ui'
@@ -41,6 +42,8 @@ export default function Viewer({ shareId, onExit, onOpen, theme, onToggleTheme }
   const [shown, setShown] = useState<{ id: string; content: PageContent }>()
   const [talking, setTalking] = useState(false)
   const { user } = useSync()
+  const [playing, setPlaying] = useState(false)
+  const stop = useCallback(() => setPlaying(false), [])
   const [copying, setCopying] = useState(false)
   const [error, setError] = useState<string>()
 
@@ -101,6 +104,11 @@ export default function Viewer({ shareId, onExit, onOpen, theme, onToggleTheme }
           <button type="button" className="icon-button" onClick={onToggleTheme} aria-label={theme === 'dark' ? 'Use light theme' : 'Use dark theme'}>
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
           </button>
+          {project && (
+            <button type="button" className="button" aria-label="Play" title="Show how data flows along the arrows" aria-pressed={playing} onClick={() => setPlaying(!playing)}>
+              <Play size={16} /> <span>Play</span>
+            </button>
+          )}
           {project?.comments && (
             <button type="button" className="button" aria-label="Comments" title="Comments" aria-pressed={talking} onClick={() => setTalking(!talking)}>
               <MessageSquare size={16} /> <span>Comments</span>
@@ -138,7 +146,7 @@ export default function Viewer({ shareId, onExit, onOpen, theme, onToggleTheme }
       <div className="workspace">
         <main>
           {shown && shown.id === pageId ? (
-            <Picture key={shown.id} content={shown.content} theme={theme} />
+            <Picture key={shown.id} content={shown.content} theme={theme} playing={playing} onStop={stop} />
           ) : (
             !error && (
               <p className="notice" role="status">
@@ -164,7 +172,7 @@ export default function Viewer({ shareId, onExit, onOpen, theme, onToggleTheme }
   )
 }
 
-function Picture({ content, theme }: { content: PageContent; theme: Theme }) {
+function Picture({ content, theme, playing, onStop }: { content: PageContent; theme: Theme; playing: boolean; onStop: () => void }) {
   const [canvas, setCanvas] = useState<ExcalidrawImperativeAPI | null>(null)
   const fitted = useRef(false)
   if (!content.elements.length) return <p className="notice">This page is empty.</p>
@@ -181,6 +189,7 @@ function Picture({ content, theme }: { content: PageContent; theme: Theme }) {
           requestAnimationFrame(() => canvas.scrollToContent(elements, { fitToViewport: true, viewportZoomFactor: 0.9, animate: false }))
         }}
       />
+      {playing && canvas && <PlayLayer api={canvas} onStop={onStop} />}
     </div>
   )
 }

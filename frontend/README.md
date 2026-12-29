@@ -22,6 +22,7 @@ Then open http://localhost:5173. Drawing works without the backend; to log in an
 | `src/Backdrop.tsx`, `src/circuit.ts` | The home page's background of lines and signals, and the pattern of empty projects |
 | `src/Thumb.tsx` | Small pictures of pages, turned dark in the dark theme |
 | `src/outline.ts`, `src/diagram.ts`, `src/TextDialog.tsx` | Diagrams from text: reading it, laying it out, and the window to write it in |
+| `src/PlayLayer.tsx`, `src/flow.ts` | Play mode: lights along the arrows, and the order they go in |
 | `src/ArrowStyles.tsx` | Arrow style buttons, and remembering the last drawing style |
 | `src/icons.ts` | The architecture icon list: add new icons here |
 | `src/db.ts` | Storage in the browser (IndexedDB) |
