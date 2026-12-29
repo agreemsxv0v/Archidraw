@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Gauge, Square } from 'lucide-react'
+import { Gauge, Square, Waypoints } from 'lucide-react'
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types'
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types'
-import { planFlow, spot, type Flow } from './flow'
+import { pickAt, planFlow, spot, type Flow, type Focus, type Picked } from './flow'
 
 const SPEEDS = [1, 2, 0.5]
 /** How long a light's tail is, and how long a box glows, in seconds. */
@@ -27,12 +27,54 @@ function outline(context: CanvasRenderingContext2D, { type, x, y, width, height,
   else context.rect(-w, -h, w * 2, h * 2)
 }
 
+function trace(context: CanvasRenderingContext2D, path: Flow['trips'][number]['path']) {
+  context.beginPath()
+  path.forEach(([x, y], i) => (i ? context.lineTo(x, y) : context.moveTo(x, y)))
+}
+
+/** Covers the drawing with a veil of its own background, with holes where the lit part is. */
+function fade(target: HTMLCanvasElement, focus: Focus | undefined, color: string, scale: number, scrollX: number, scrollY: number, width: number, height: number) {
+  // Setting the size also wipes it.
+  Object.assign(target, { width, height })
+  if (!focus) return
+  const context = target.getContext('2d')!
+  context.globalAlpha = 0.82
+  context.fillStyle = color === 'transparent' ? '#ffffff' : color
+  context.fillRect(0, 0, width, height)
+  context.globalAlpha = 1
+  context.globalCompositeOperation = 'destination-out'
+  context.lineCap = context.lineJoin = 'round'
+  context.lineWidth = 18
+  const toScene = () => context.setTransform(scale, 0, 0, scale, scrollX * scale, scrollY * scale)
+  for (const path of focus.paths) {
+    toScene()
+    trace(context, path)
+    context.stroke()
+  }
+  for (const shape of focus.shapes) {
+    toScene()
+    outline(context, shape, 3)
+    context.fill()
+  }
+}
+
+function describe({ kind, names: [a, b], missed }: Focus) {
+  if (missed) return `No arrows lead between those two boxes, so this starts at “${a}”.`
+  if (kind === 'route') return `“${a}” → “${b}”`
+  if (kind === 'into') return `All that leads to “${a}”. Pick another box for one path.`
+  if (kind === 'arrow') return 'This arrow, and everything after it.'
+  return `All that follows “${a}”. Pick another box for one path.`
+}
+
 /** Lights that run along the drawing's arrows. Only drawn on top: the drawing itself doesn't change. */
 export default function PlayLayer({ api, onStop }: { api: ExcalidrawImperativeAPI; onStop: () => void }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [speed, setSpeed] = useState(1)
   const [empty, setEmpty] = useState(false)
   const pace = useRef(speed)
+  const dim = useRef<HTMLCanvasElement>(null)
+  const [pick, setPick] = useState<Picked>()
+  const [focus, setFocus] = useState<Focus>()
 
   useEffect(() => {
     pace.current = speed
@@ -40,11 +82,50 @@ export default function PlayLayer({ api, onStop }: { api: ExcalidrawImperativeAP
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) onStop()
+      if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return
+      if (pick) setPick(undefined)
+      else onStop()
     }
     addEventListener('keydown', onKeyDown)
     return () => removeEventListener('keydown', onKeyDown)
-  }, [onStop])
+  }, [onStop, pick])
+
+  // A click picks what to light. A drag moves the page, as always.
+  useEffect(() => {
+    const area = canvas.current!.parentElement!
+    let down: PointerEvent | undefined
+    const onDown = (event: PointerEvent) => {
+      down = event.isPrimary && !event.button && event.target instanceof HTMLCanvasElement ? event : undefined
+    }
+    const onUp = (event: PointerEvent) => {
+      const start = down
+      if (!event.isPrimary) return
+      down = undefined
+      if (!start || Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) > 8) return
+      const { left, top } = canvas.current!.getBoundingClientRect()
+      const { scrollX, scrollY, zoom } = api.getAppState()
+      const at: [number, number] = [(event.clientX - left) / zoom.value - scrollX, (event.clientY - top) / zoom.value - scrollY]
+      const hit = pickAt(api.getSceneElements(), at, (event.pointerType === 'touch' ? 16 : 8) / zoom.value)
+      setPick((now) => {
+        if (!hit || !('box' in hit) || !now || !('box' in now)) return hit
+        // After a way between two boxes, the next box starts afresh.
+        if (now.to) return hit
+        return hit.box === now.box ? undefined : { box: now.box, to: hit.box }
+      })
+    }
+    // A second finger means zooming, not picking.
+    const onMore = (event: PointerEvent) => {
+      if (!event.isPrimary) down = undefined
+    }
+    area.addEventListener('pointerdown', onDown, true)
+    addEventListener('pointerdown', onMore, true)
+    addEventListener('pointerup', onUp, true)
+    return () => {
+      area.removeEventListener('pointerdown', onDown, true)
+      removeEventListener('pointerdown', onMore, true)
+      removeEventListener('pointerup', onUp, true)
+    }
+  }, [api])
 
   useEffect(() => {
     const target = canvas.current!
@@ -54,6 +135,7 @@ export default function PlayLayer({ api, onStop }: { api: ExcalidrawImperativeAP
     let clock = 0
     let last = performance.now()
     let frame = 0
+    let dimmed = ''
 
     const draw = (now: number) => {
       frame = requestAnimationFrame(draw)
@@ -63,15 +145,22 @@ export default function PlayLayer({ api, onStop }: { api: ExcalidrawImperativeAP
       const elements = api.getSceneElements()
       if (elements !== drawn) {
         drawn = elements
-        flow = planFlow(elements)
-        setEmpty(!flow.trips.length)
+        flow = planFlow(elements, pick)
+        dimmed = ''
+        setEmpty(!flow.trips.length && !flow.focus)
+        setFocus(flow.focus)
       }
 
       const ratio = Math.min(2, devicePixelRatio)
       const [width, height] = [target.clientWidth * ratio, target.clientHeight * ratio].map(Math.round)
       if (target.width !== width || target.height !== height) Object.assign(target, { width, height })
-      const { scrollX, scrollY, zoom } = api.getAppState()
+      const { scrollX, scrollY, zoom, viewBackgroundColor } = api.getAppState()
       const scale = zoom.value * ratio
+      const view = [width, height, scale, scrollX, scrollY, viewBackgroundColor].join()
+      if (view !== dimmed) {
+        dimmed = view
+        fade(dim.current!, flow.focus, viewBackgroundColor, scale, scrollX, scrollY, width, height)
+      }
       const toScene = () => context.setTransform(scale, 0, 0, scale, scrollX * scale, scrollY * scale)
       context.setTransform(1, 0, 0, 1, 0, 0)
       context.clearRect(0, 0, width, height)
@@ -85,6 +174,33 @@ export default function PlayLayer({ api, onStop }: { api: ExcalidrawImperativeAP
         const list = []
         for (let age = (clock - at) % flow.period; age <= visible && age <= clock - at; age += flow.period) if (age >= 0) list.push(age)
         return list
+      }
+
+      if (flow.focus) {
+        // The picked thread itself stays lit, between the lights too.
+        toScene()
+        context.globalAlpha = 0.5
+        context.lineWidth = size * 0.55
+        for (const path of flow.focus.paths) {
+          trace(context, path)
+          context.stroke()
+        }
+        // The line doesn't cross out the texts on it.
+        for (const label of flow.focus.labels) {
+          toScene()
+          outline(context, label, 3)
+          context.globalAlpha = 1
+          context.globalCompositeOperation = 'destination-out'
+          context.fill()
+          context.globalCompositeOperation = 'source-over'
+        }
+        for (const box of flow.focus.picked) {
+          toScene()
+          outline(context, box, 4 / Math.max(1, zoom.value))
+          context.globalAlpha = 0.9
+          context.lineWidth = size * 0.6
+          context.stroke()
+        }
       }
 
       for (const { box, at } of flow.glows) {
@@ -130,13 +246,20 @@ export default function PlayLayer({ api, onStop }: { api: ExcalidrawImperativeAP
     }
     frame = requestAnimationFrame(draw)
     return () => cancelAnimationFrame(frame)
-  }, [api])
+  }, [api, pick])
 
   return (
     <>
+      <canvas ref={dim} className="play-dim" aria-hidden="true" />
       <canvas ref={canvas} className="play-layer" aria-hidden="true" />
       <div className="play-bar" role="group" aria-label="Play mode">
         {empty && <p role="status">There are no arrows on this page yet. Connect your boxes with arrows to see the flow.</p>}
+        {!empty && <p role="status" key={focus ? 'focus' : 'hint'} className={focus ? 'thread' : 'thread hint'}>{focus ? describe(focus) : 'Pick a box or an arrow to light only its path.'}</p>}
+        {focus && (
+          <button type="button" className="button" onClick={() => setPick(undefined)}>
+            <Waypoints size={16} /> Light all
+          </button>
+        )}
         <button type="button" className="button stop" onClick={onStop}>
           <Square size={15} /> Stop
         </button>

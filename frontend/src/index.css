@@ -191,11 +191,17 @@ li:hover > .cover .pattern path { stroke: var(--accent); }
 .workspace > main { position: relative; flex: 1; min-width: 0; }
 .canvas { position: relative; height: 100%; }
 .play-layer { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; color: var(--spark); pointer-events: none; }
+/* Under the lights and the buttons. It holds the page's colour, which the dark theme turns round as it does the drawing. */
+.play-dim { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; pointer-events: none; }
+[data-theme='dark'] .play-dim { filter: invert(93%) hue-rotate(180deg); }
 .play-bar { position: absolute; z-index: 4; left: 0; right: 0; bottom: 20px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 0 12px; pointer-events: none; }
 .play-bar > * { pointer-events: auto; box-shadow: var(--shadow-high); }
 .play-bar button { font: inherit; font-weight: 600; color: inherit; cursor: pointer; }
 .play-bar p { flex: 0 1 100%; max-width: 440px; padding: 10px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); text-align: center; }
 /* Full screen: only the drawing, its tools and a small bar. */
+.play-bar .thread { flex: 0 1 auto; max-width: min(520px, 100%); padding: 7px 14px; font-size: 14px; pointer-events: none; overflow-wrap: anywhere; }
+.play-bar .hint { animation: hint 7s forwards; }
+@keyframes hint { 85% { opacity: 1; } to { opacity: 0; visibility: hidden; } }
 .full > :is(.topbar, .page-tabs), .full :is(.rail, aside) { display: none; }
 .full-bar { position: absolute; z-index: 4; right: 64px; bottom: 15px; display: flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow); font-size: 14px; }
 /* Its bar has a stop button already. */
@@ -287,6 +293,8 @@ aside h3 { margin-bottom: 6px; font-size: 13px; color: var(--muted); }
   .topbar .theme, .topbar .go-full { display: none; }
   /* Above Excalidraw's own bar. */
   .full-bar, .viewer .full-bar { right: 12px; bottom: 78px; }
+  /* The Play buttons need the bottom. The drawing tools at the top are away then. */
+  .full:has(.play-bar) .full-bar { top: 12px; bottom: auto; }
   .workspace > main { order: -1; min-height: 0; }
   .rail { flex-direction: row; width: auto; height: 60px; padding: 4px 8px; border-right: 0; border-top: 1px solid var(--line); }
   .rail button { flex: 1; align-content: center; padding: 0; }
