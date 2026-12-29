@@ -255,19 +255,25 @@ export function arrange(elements: readonly ExcalidrawElement[]): ExcalidrawEleme
       if (!flat) points = [points[0], across ? [bend[0], ay] : [ax, bend[1]], across ? [bend[0], by] : [bx, bend[1]], points[1]]
     }
     // The arrowhead may be at the start of the arrow as it was drawn.
-    const turned = el.startBinding?.elementId !== link.from || (link.from === link.to)
+    const turned = !!el.startArrowhead && !el.endArrowhead
     if (turned) points.reverse()
-    const binding = (old: typeof el.startBinding, box: Box, [px, py]: Point) =>
-      old && {
-        elementId: old.elementId, focus: 0, gap: GAP,
+    const binding = (elementId: string, box: Box, [px, py]: Point) =>
+      ({
+        elementId, focus: 0, gap: GAP,
         ...(elbowed && { fixedPoint: [(px - box.left) / (box.right - box.left), (py - box.top) / (box.bottom - box.top)] }),
-      }
+      })
     const [first, last] = turned ? [b, a] : [a, b]
+    const [firstId, lastId] = turned ? [link.to!, link.from!] : [link.from!, link.to!]
     redraw(el, points, {
-      startBinding: binding(el.startBinding, first, points[0]), endBinding: binding(el.endBinding, last, points.at(-1)!),
+      startBinding: binding(firstId, first, points[0]), endBinding: binding(lastId, last, points.at(-1)!),
       elbowed, ...(el.elbowed && { fixedSegments: null }),
       roundness: points.length > 2 && !elbowed ? { type: 2 } : el.elbowed ? null : el.roundness,
     })
+    // Boxes know their arrows too, which may be missing for one that had come loose.
+    for (const id of [firstId, lastId]) {
+      const box = now(id)
+      if (!box.boundElements?.some((bound) => bound.id === el.id)) change(box, { boundElements: [...(box.boundElements ?? []), { id: el.id, type: 'arrow' }], version: box.version - 1 })
+    }
   }
   return elements.map((el) => changed.get(el.id) ?? el)
 }

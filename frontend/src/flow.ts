@@ -1,5 +1,6 @@
 // Works out how lights run through a drawing: from the first boxes, along the arrows, box by box.
 import type { ExcalidrawArrowElement, ExcalidrawElement } from '@excalidraw/excalidraw/element/types'
+import { touchedBox } from './bindings'
 
 export type Point = [x: number, y: number]
 /** One light's trip along one arrow. Times are in seconds from the start of a round. */
@@ -84,8 +85,13 @@ export function linksOf(boxes: Map<string, ExcalidrawElement>): Link[] {
   for (const el of boxes.values()) {
     if (el.type !== 'arrow' || el.points.length < 2) continue
     const path = pathOf(el as ExcalidrawArrowElement)
-    const end = (id?: string) => (id && boxes.has(id) ? id : undefined)
-    const link = { id: el.id, path, from: end(el.startBinding?.elementId), to: end(el.endBinding?.elementId), both: !!el.startArrowhead && !!el.endArrowhead }
+    const arrow = el as ExcalidrawArrowElement
+    // An end that came loose still counts while it touches a box.
+    const end = (which: 'startBinding' | 'endBinding') => {
+      const id = arrow[which]?.elementId
+      return id && boxes.has(id) ? id : touchedBox(arrow, which, boxes)?.id
+    }
+    const link = { id: el.id, path, from: end('startBinding'), to: end('endBinding'), both: !!el.startArrowhead && !!el.endArrowhead }
     // The arrowhead says which way it points, not the way it was drawn.
     links.push(el.startArrowhead && !el.endArrowhead ? { ...link, path: [...path].reverse(), from: link.to, to: link.from } : link)
   }

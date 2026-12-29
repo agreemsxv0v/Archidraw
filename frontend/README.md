@@ -27,6 +27,7 @@ Then open http://localhost:5173. Drawing works without the backend; to log in an
 | `src/PlayLayer.tsx`, `src/flow.ts` | Play mode: lights along the arrows, the order they go in, and picking one path to light |
 | `src/paths.ts` | Saved paths: they are kept in the page's view settings |
 | `src/lights.ts`, `src/video.ts` | Drawing the lights, on screen and as an MP4 video |
+| `src/bindings.ts` | Keeps arrows joined to their boxes when many things move at once |
 | `src/arrange.ts` | Tidy up: new places for the boxes and arrows of a page |
 | `src/ArrowStyles.tsx` | Arrow style buttons, and remembering the last drawing style |
 | `src/icons.ts` | The architecture icon list: add new icons here |

@@ -125,8 +125,14 @@ export async function exportVideo(page: PageContent, shots: Shot[], wantDark: bo
       fillStyle: 'solid', strokeWidth: 1, strokeStyle: 'solid', roundness: null, roughness: 0, opacity: 100, seed: 1, version: 1, versionNonce: 1, index: null,
       isDeleted: false, groupIds: [], frameId: null, boundElements: null, updated: 1, link: null, locked: false,
     } as unknown as ExcalidrawFrameLikeElement
+    // On a big page lines would be thinner than a pixel, and vanish on a smaller screen.
+    const least = (2.4 * px) / zoom
+    const visible = elements.map((el) => {
+      const wanted = el.type === 'arrow' || el.type === 'line' ? least : least * 0.8
+      return el.type === 'text' || el.type === 'image' || el.strokeWidth >= wanted ? el : { ...el, strokeWidth: wanted }
+    })
     const drawing = await exportToCanvas({
-      elements, files, exportingFrame: camera, exportPadding: 0,
+      elements: visible, files, exportingFrame: camera, exportPadding: 0,
       appState: { exportBackground: true, viewBackgroundColor: paper, exportWithDarkMode: false },
       getDimensions: () => ({ width, height, scale: zoom }),
     })

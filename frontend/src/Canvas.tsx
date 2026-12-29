@@ -10,6 +10,7 @@ import type { Theme } from './App'
 import type { Picked } from './flow'
 import ArrowStyles, { loadDrawingStyle, saveDrawingStyle } from './ArrowStyles'
 import BackgroundPicker from './BackgroundPicker'
+import { rejoin, remember, type Known } from './bindings'
 import { libraryAdapter, loadPage, savePage, saveThumb, tidy, type PageContent } from './db'
 import { ICON_DRAG_TYPE } from './IconsPanel'
 import { readPaths, type SavedPath } from './paths'
@@ -65,6 +66,9 @@ export default function Canvas({ ref, projectId, pageId, theme, playing, full, o
   const thumbSource = useRef<PageContent>(undefined)
   const writing = useRef<Promise<void>>(Promise.resolve())
   const lastSeen = useRef('')
+  const joined = useRef<Known>(new Map())
+  /** Whether anything changed since the arrows were last looked at. */
+  const moved = useRef(false)
   const fitted = useRef(false)
   const discarded = useRef(false)
 
@@ -198,6 +202,15 @@ export default function Canvas({ ref, projectId, pageId, theme, playing, full, o
     // This runs on every pointer move, so skip anything that isn't a real change.
     const drawing = elements.reduce((sum, el) => sum + el.version, elements.length) + state.viewBackgroundColor + Object.keys(files).length
     const seen = [drawing, state.scrollX, state.scrollY, state.zoom.value, state.gridModeEnabled].join()
+    if (drawing !== lastSeen.current.split(',')[0]) moved.current = true
+    // Not halfway through a drag.
+    if (api && moved.current && state.cursorButton !== 'down') {
+      moved.current = false
+      const fixed = rejoin(elements, joined.current)
+      joined.current = remember(fixed ?? elements)
+      // This leads straight back here, with the arrows joined.
+      if (fixed) api.updateScene({ elements: fixed, captureUpdate: CaptureUpdateAction.NEVER })
+    }
     if (seen === lastSeen.current) return
     const first = !lastSeen.current
     const drawingChanged = lastSeen.current.split(',')[0] !== drawing
