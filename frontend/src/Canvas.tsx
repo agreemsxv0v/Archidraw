@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useRef, useState, type DragEvent, type Ref, type TouchEvent } from 'react'
-import { Maximize } from 'lucide-react'
+import { Maximize, WandSparkles } from 'lucide-react'
 import {
   CaptureUpdateAction, Excalidraw, getCommonBounds, MainMenu, useHandleLibrary, viewportCoordsToSceneCoords,
 } from '@excalidraw/excalidraw'
@@ -7,10 +7,12 @@ import '@excalidraw/excalidraw/index.css'
 import type { AppState, BinaryFiles, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types'
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types'
 import type { Theme } from './App'
+import type { Picked } from './flow'
 import ArrowStyles, { loadDrawingStyle, saveDrawingStyle } from './ArrowStyles'
 import BackgroundPicker from './BackgroundPicker'
 import { libraryAdapter, loadPage, savePage, saveThumb, tidy, type PageContent } from './db'
 import { ICON_DRAG_TYPE } from './IconsPanel'
+import { readPaths, type SavedPath } from './paths'
 import PlayLayer from './PlayLayer'
 import { loadLabelFont, makeThumb, NODE, placeImages, placeNode, type IconChoice, type Placed } from './scene'
 import { messageOf } from './ui'
@@ -34,7 +36,7 @@ export type CanvasHandle = {
 const SAVE_DELAY = 500
 const THUMB_DELAY = 1500
 
-export default function Canvas({ ref, projectId, pageId, theme, playing, full, onFull, onStop, onStatus, onThumb }: {
+export default function Canvas({ ref, projectId, pageId, theme, playing, full, onFull, onVideo, onStop, onStatus, onThumb }: {
   ref: Ref<CanvasHandle>
   projectId: string
   pageId: string
@@ -43,6 +45,8 @@ export default function Canvas({ ref, projectId, pageId, theme, playing, full, o
   /** Whether it fills the screen. */
   full: boolean
   onFull: () => void
+  /** Makes a video of what is lit: a picked path, or everything. */
+  onVideo: (pick: Picked | undefined, name: string | undefined) => void
   onStop: () => void
   onStatus: (status: SaveStatus) => void
   onThumb: (pageId: string, thumb: string | undefined) => void
@@ -51,6 +55,7 @@ export default function Canvas({ ref, projectId, pageId, theme, playing, full, o
   const [drawingStyle] = useState(loadDrawingStyle)
   const [loadError, setLoadError] = useState<string>()
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null)
+  const [paths, setPaths] = useState<SavedPath[]>([])
   const wrapper = useRef<HTMLDivElement>(null)
   const boxBefore = useRef<HTMLTextAreaElement | null>(undefined)
 
@@ -68,7 +73,11 @@ export default function Canvas({ ref, projectId, pageId, theme, playing, full, o
   useEffect(() => {
     let current = true
     loadPage(pageId).then(
-      (page) => current && setInitial(page),
+      (page) => {
+        if (!current) return
+        setPaths(readPaths(page.view?.paths))
+        setInitial(page)
+      },
       (error) => current && setLoadError(messageOf(error)),
     )
     return () => {
@@ -159,6 +168,22 @@ export default function Canvas({ ref, projectId, pageId, theme, playing, full, o
     return () => clearTimeout(timer)
   }, [full, api])
 
+  const saveSoon = (elements: readonly ExcalidrawElement[], state: AppState, files: BinaryFiles, paths: SavedPath[]) => {
+    const { scrollX, scrollY, zoom, viewBackgroundColor, gridModeEnabled } = state
+    const content = { elements, files, view: { scrollX, scrollY, zoom, viewBackgroundColor, gridModeEnabled, ...(paths.length && { paths }) } }
+    pending.current = content
+    onStatus({ state: 'saving' })
+    clearTimeout(saveTimer.current)
+    saveTimer.current = window.setTimeout(() => void flush().catch(() => {}), SAVE_DELAY)
+    return content
+  }
+
+  const changePaths = (next: SavedPath[]) => {
+    if (!api) return
+    setPaths(next)
+    saveSoon(api.getSceneElementsIncludingDeleted(), api.getAppState(), api.getFiles(), next)
+  }
+
   const onChange = (elements: readonly ExcalidrawElement[], state: AppState, files: BinaryFiles) => {
     if (!fitted.current && api) {
       fitted.current = true
@@ -179,17 +204,23 @@ export default function Canvas({ ref, projectId, pageId, theme, playing, full, o
     lastSeen.current = seen
     if (first) return
 
-    const { scrollX, scrollY, zoom, viewBackgroundColor, gridModeEnabled } = state
-    const content = { elements, files, view: { scrollX, scrollY, zoom, viewBackgroundColor, gridModeEnabled } }
-    pending.current = content
-    onStatus({ state: 'saving' })
-    clearTimeout(saveTimer.current)
-    saveTimer.current = window.setTimeout(() => void flush().catch(() => {}), SAVE_DELAY)
+    const content = saveSoon(elements, state, files, paths)
     if (drawingChanged) {
       thumbSource.current = content
       clearTimeout(thumbTimer.current)
       thumbTimer.current = window.setTimeout(refreshThumb, THUMB_DELAY)
     }
+  }
+
+  const tidyUp = async () => {
+    if (!api) return
+    const { arrange } = await import('./arrange')
+    const next = arrange(api.getSceneElementsIncludingDeleted())
+    if (!next) return api.setToast({ message: 'Connect at least two boxes with arrows first. Then this puts them in order.', duration: 5000 })
+    api.updateScene({ elements: next, appState: { selectedElementIds: {}, selectedGroupIds: {} }, captureUpdate: CaptureUpdateAction.IMMEDIATELY })
+    show(next.filter((el) => !el.isDeleted), 0.93)
+    api.setToast({ message: 'Tidied up. Undo brings the old places back.', closable: true, duration: 6000 })
+    wrapper.current?.querySelector<HTMLElement>('.excalidraw-container')?.focus()
   }
 
   const centre = () => {
@@ -319,8 +350,21 @@ export default function Canvas({ ref, projectId, pageId, theme, playing, full, o
     >
       <Excalidraw
         excalidrawAPI={setApi}
-        initialData={{ elements: initial.elements, files: initial.files, appState: { ...drawingStyle, ...initial.view } }}
-        renderTopRightUI={(isMobile, state) => (api ? <ArrowStyles api={api} state={state} compact={isMobile} /> : null)}
+        initialData={{ elements: initial.elements, files: initial.files, appState: { ...drawingStyle, ...initial.view, paths: undefined } as Partial<AppState> }}
+        renderTopRightUI={(isMobile, state) =>
+          api && (
+            <>
+              <ArrowStyles api={api} state={state} compact={isMobile} />
+              {!isMobile && (
+                <div className="arrow-styles tidy">
+                  <button type="button" aria-label="Tidy up" title="Tidy up: put the boxes and arrows in order" onClick={tidyUp}>
+                    <WandSparkles size={18} strokeWidth={1.75} />
+                  </button>
+                </div>
+              )}
+            </>
+          )
+        }
         onChange={onChange}
         theme={theme}
         // Nothing can be changed by accident while showing it to someone.
@@ -333,6 +377,9 @@ export default function Canvas({ ref, projectId, pageId, theme, playing, full, o
       >
         <MainMenu>
           <MainMenu.DefaultItems.SearchMenu />
+          <MainMenu.Item icon={<WandSparkles />} onSelect={tidyUp}>
+            Tidy up
+          </MainMenu.Item>
           <MainMenu.DefaultItems.ClearCanvas />
           <MainMenu.DefaultItems.Help />
           {!full && (
@@ -344,7 +391,7 @@ export default function Canvas({ ref, projectId, pageId, theme, playing, full, o
           {api && <BackgroundPicker api={api} />}
         </MainMenu>
       </Excalidraw>
-      {playing && api && <PlayLayer api={api} onStop={onStop} />}
+      {playing && api && <PlayLayer api={api} paths={paths} onPaths={changePaths} onVideo={onVideo} onStop={onStop} />}
     </div>
   )
 }

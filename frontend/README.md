@@ -25,6 +25,9 @@ Then open http://localhost:5173. Drawing works without the backend; to log in an
 | `src/BackgroundPicker.tsx` | The page background colours in the canvas menu |
 | `src/FullScreen.tsx` | Full screen, and the small bar shown in it |
 | `src/PlayLayer.tsx`, `src/flow.ts` | Play mode: lights along the arrows, the order they go in, and picking one path to light |
+| `src/paths.ts` | Saved paths: they are kept in the page's view settings |
+| `src/lights.ts`, `src/video.ts` | Drawing the lights, on screen and as an MP4 video |
+| `src/arrange.ts` | Tidy up: new places for the boxes and arrows of a page |
 | `src/ArrowStyles.tsx` | Arrow style buttons, and remembering the last drawing style |
 | `src/icons.ts` | The architecture icon list: add new icons here |
 | `src/db.ts` | Storage in the browser (IndexedDB) |

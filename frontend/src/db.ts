@@ -2,6 +2,7 @@ import { openDB, type DBSchema, type IDBPObjectStore, type IDBPTransaction, type
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types'
 import type { AppState, BinaryFileData, BinaryFiles, LibraryItems } from '@excalidraw/excalidraw/types'
 import { KEEP_DAYS, outdated, worthKeeping } from './history'
+import { samePaths, type SavedPath } from './paths'
 
 export type PageMeta = { id: string; name: string }
 
@@ -16,7 +17,7 @@ export type Project = {
 
 /** The parts of the editor state worth remembering for each page. */
 export type View = Partial<
-  Pick<AppState, 'scrollX' | 'scrollY' | 'zoom' | 'viewBackgroundColor' | 'gridModeEnabled'>
+  Pick<AppState, 'scrollX' | 'scrollY' | 'zoom' | 'viewBackgroundColor' | 'gridModeEnabled'> & { paths: SavedPath[] }
 >
 
 export type PageContent = {
@@ -354,6 +355,7 @@ async function writePage(projectId: string, pageId: string, content: PageContent
   const edited =
     !before ||
     !sameElements(before.elements, elements) ||
+    !samePaths(before.view?.paths, content.view?.paths) ||
     (before.view && before.view.viewBackgroundColor !== content.view?.viewBackgroundColor)
   const kept = edited && (await keepVersion(tx, project, pageId, elements))
   tx.objectStore('scenes').put({ elements, view: content.view, savedAt: edited ? Date.now() : before.savedAt }, pageId)

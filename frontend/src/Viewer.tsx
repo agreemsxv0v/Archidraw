@@ -11,6 +11,7 @@ import { FullScreenBar, useFullScreen } from './FullScreen'
 import PlayLayer from './PlayLayer'
 import { makeThumb } from './scene'
 import { useSync } from './sync'
+import { readPaths } from './paths'
 import { messageOf } from './ui'
 
 async function fetchPage(shareId: string, pageId: string): Promise<PageContent> {
@@ -27,7 +28,7 @@ async function fetchPage(shareId: string, pageId: string): Promise<PageContent> 
       }
     }),
   )
-  return { elements, files, view: { viewBackgroundColor: scene.view?.viewBackgroundColor } }
+  return { elements, files, view: { viewBackgroundColor: scene.view?.viewBackgroundColor, paths: readPaths(scene.view?.paths) } }
 }
 
 /** A shared project, seen by someone with its link. */
@@ -209,7 +210,7 @@ function Picture({ content, theme, playing, full, onStop }: { content: PageConte
     <div className="canvas">
       <Excalidraw
         excalidrawAPI={setCanvas}
-        initialData={{ elements: content.elements, files: content.files, appState: content.view }}
+        initialData={{ elements: content.elements, files: content.files, appState: { viewBackgroundColor: content.view?.viewBackgroundColor } }}
         viewModeEnabled
         theme={theme}
         onChange={() => {
@@ -218,7 +219,7 @@ function Picture({ content, theme, playing, full, onStop }: { content: PageConte
           requestAnimationFrame(showAll)
         }}
       />
-      {playing && canvas && <PlayLayer api={canvas} onStop={onStop} />}
+      {playing && canvas && <PlayLayer api={canvas} paths={content.view?.paths ?? []} onStop={onStop} />}
     </div>
   )
 }

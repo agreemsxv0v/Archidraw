@@ -1,6 +1,7 @@
 // Works out how a project here and its copy in the cloud fit together. No storage or network here.
 import type { RemoteProject } from './api'
 import type { PageContent, PageMeta, Project, SyncEntry } from './db'
+import { samePaths } from './paths'
 
 /** Names as the server accepts them. */
 export const cloudName = (name: string) => [...name.replaceAll('\0', '').trim()].slice(0, 120).join('').trim() || 'Untitled'
@@ -12,6 +13,7 @@ export const cloudPages = (pages: PageMeta[]) => pages.map(({ id, name }) => ({ 
 /** Whether two versions of a page show the same thing. Where it is scrolled to doesn't count. */
 export const sameDrawing = (a: Pick<PageContent, 'elements' | 'view'>, b: Pick<PageContent, 'elements' | 'view'>) =>
   (a.view?.viewBackgroundColor ?? null) === (b.view?.viewBackgroundColor ?? null) &&
+  samePaths(a.view?.paths, b.view?.paths) &&
   JSON.stringify(a.elements) === JSON.stringify(b.elements)
 
 export const matches = (entry: SyncEntry, remote: RemoteProject) =>

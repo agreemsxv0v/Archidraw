@@ -10,6 +10,7 @@ import type { ExcalidrawElementSkeleton } from '@excalidraw/excalidraw/data/tran
 import type { ExcalidrawElement, FileId } from '@excalidraw/excalidraw/element/types'
 import type { BinaryFileData, BinaryFiles, DataURL } from '@excalidraw/excalidraw/types'
 import type { CustomIcon, IconImage, NewPage, PageContent, Project, View } from './db'
+import { readPaths } from './paths'
 
 const MAX_IMAGE_SIDE = 3000
 const MAX_EXPORT_SIDE = 5000
@@ -264,7 +265,7 @@ async function renderPage(page: PageContent) {
   return { png, width: canvas.width / 2, height: canvas.height / 2 }
 }
 
-function download(blob: Blob, name: string) {
+export function download(blob: Blob, name: string) {
   const link = document.createElement('a')
   link.href = URL.createObjectURL(blob)
   link.download = name.replace(/[\\/:*?"<>|]+/g, '-').trim() || 'archidraw'
@@ -332,6 +333,8 @@ function readView(raw: Record<string, unknown> | null | undefined): View {
   }
   if (typeof viewBackgroundColor === 'string') view.viewBackgroundColor = viewBackgroundColor
   if (typeof gridModeEnabled === 'boolean') view.gridModeEnabled = gridModeEnabled
+  const paths = readPaths(raw?.paths)
+  if (paths.length) view.paths = paths
   return view
 }
 

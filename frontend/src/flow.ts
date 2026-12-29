@@ -28,7 +28,7 @@ export type Focus = {
   labels: ExcalidrawElement[]
   paths: Point[][]
 }
-type Link = { id: string; path: Point[]; from?: string; to?: string; both: boolean; sent?: boolean }
+export type Link = { id: string; path: Point[]; from?: string; to?: string; both: boolean; sent?: boolean }
 
 /** In the drawing's own units, a second. */
 const SPEED = 280
@@ -77,9 +77,9 @@ export function spot({ path, reach }: Pick<Trip, 'path' | 'reach'>, distance: nu
   return [0, 1].map((k) => path[next - 1][k] + (path[next][k] - path[next - 1][k]) * part) as Point
 }
 
-const present = (elements: readonly ExcalidrawElement[]) => new Map(elements.filter((el) => !el.isDeleted).map((el) => [el.id, el]))
+export const present = (elements: readonly ExcalidrawElement[]) => new Map(elements.filter((el) => !el.isDeleted).map((el) => [el.id, el]))
 
-function linksOf(boxes: Map<string, ExcalidrawElement>): Link[] {
+export function linksOf(boxes: Map<string, ExcalidrawElement>): Link[] {
   const links: Link[] = []
   for (const el of boxes.values()) {
     if (el.type !== 'arrow' || el.points.length < 2) continue
@@ -117,7 +117,7 @@ function route(links: Link[], start: string, end: string, eitherWay: boolean): L
 }
 
 /** A box's icon and texts: what is bound to it, or grouped with it alone. */
-function belongings(boxes: Map<string, ExcalidrawElement>, links: Link[], id: string) {
+export function belongings(boxes: Map<string, ExcalidrawElement>, links: Link[], id: string) {
   const group = boxes.get(id)!.groupIds?.[0]
   const mates = [...boxes.values()].filter((el) => group && el.groupIds?.[0] === group && el.type !== 'arrow')
   const linked = new Set(links.flatMap((link) => [link.from, link.to]))

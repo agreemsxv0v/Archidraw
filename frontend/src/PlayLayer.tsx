@@ -1,62 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
-import { Gauge, Square, Waypoints } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Bookmark, ChevronLeft, ChevronRight, Clapperboard, Gauge, MoreHorizontal, Square, Waypoints } from 'lucide-react'
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types'
-import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types'
-import { pickAt, planFlow, spot, type Flow, type Focus, type Picked } from './flow'
+import type { AppState, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types'
+import { pickAt, planFlow, type Flow, type Focus, type Picked } from './flow'
+import { drawLights, fade } from './lights'
+import { prefersStill } from './motion'
+import { MAX_PATH_NAME, MAX_PATHS, movePath, usablePaths, type SavedPath } from './paths'
+import { Menu } from './ui'
 
 const SPEEDS = [1, 2, 0.5]
-/** How long a light's tail is, and how long a box glows, in seconds. */
-const TAIL = 0.28
-const GLOW = 0.7
-
-/** Traces a box's outline, a little outside it. */
-function outline(context: CanvasRenderingContext2D, { type, x, y, width, height, angle }: ExcalidrawElement, gap: number) {
-  const [w, h] = [width / 2 + gap, height / 2 + gap]
-  context.translate(x + width / 2, y + height / 2)
-  context.rotate(angle)
-  context.beginPath()
-  if (type === 'ellipse') context.ellipse(0, 0, w, h, 0, 0, 7)
-  else if (type === 'diamond') {
-    context.moveTo(0, -h)
-    context.lineTo(w, 0)
-    context.lineTo(0, h)
-    context.lineTo(-w, 0)
-    context.closePath()
-  } else if (context.roundRect) context.roundRect(-w, -h, w * 2, h * 2, Math.min(24, w / 2, h / 2))
-  // Older iPhones.
-  else context.rect(-w, -h, w * 2, h * 2)
-}
-
-function trace(context: CanvasRenderingContext2D, path: Flow['trips'][number]['path']) {
-  context.beginPath()
-  path.forEach(([x, y], i) => (i ? context.lineTo(x, y) : context.moveTo(x, y)))
-}
-
-/** Covers the drawing with a veil of its own background, with holes where the lit part is. */
-function fade(target: HTMLCanvasElement, focus: Focus | undefined, color: string, scale: number, scrollX: number, scrollY: number, width: number, height: number) {
-  // Setting the size also wipes it.
-  Object.assign(target, { width, height })
-  if (!focus) return
-  const context = target.getContext('2d')!
-  context.globalAlpha = 0.82
-  context.fillStyle = color === 'transparent' ? '#ffffff' : color
-  context.fillRect(0, 0, width, height)
-  context.globalAlpha = 1
-  context.globalCompositeOperation = 'destination-out'
-  context.lineCap = context.lineJoin = 'round'
-  context.lineWidth = 18
-  const toScene = () => context.setTransform(scale, 0, 0, scale, scrollX * scale, scrollY * scale)
-  for (const path of focus.paths) {
-    toScene()
-    trace(context, path)
-    context.stroke()
-  }
-  for (const shape of focus.shapes) {
-    toScene()
-    outline(context, shape, 3)
-    context.fill()
-  }
-}
 
 function describe({ kind, names: [a, b], missed }: Focus) {
   if (missed) return `No arrows lead between those two boxes, so this starts at “${a}”.`
@@ -66,8 +18,19 @@ function describe({ kind, names: [a, b], missed }: Focus) {
   return `All that follows “${a}”. Pick another box for one path.`
 }
 
+/** A name to start from. */
+const suggest = ({ kind, names: [a, b] }: Focus) =>
+  (kind === 'route' ? `${a} → ${b}` : kind === 'into' ? `To ${a}` : kind === 'arrow' && b ? `${a} → ${b}` : `From ${a ?? 'an arrow'}`).slice(0, MAX_PATH_NAME)
+
 /** Lights that run along the drawing's arrows. Only drawn on top: the drawing itself doesn't change. */
-export default function PlayLayer({ api, onStop }: { api: ExcalidrawImperativeAPI; onStop: () => void }) {
+export default function PlayLayer({ api, paths, onPaths, onVideo, onStop }: {
+  api: ExcalidrawImperativeAPI
+  paths: SavedPath[]
+  /** Missing where paths can only be looked at. */
+  onPaths?: (paths: SavedPath[]) => void
+  onVideo?: (pick: Picked | undefined, name: string | undefined) => void
+  onStop: () => void
+}) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [speed, setSpeed] = useState(1)
   const [empty, setEmpty] = useState(false)
@@ -75,6 +38,69 @@ export default function PlayLayer({ api, onStop }: { api: ExcalidrawImperativeAP
   const dim = useRef<HTMLCanvasElement>(null)
   const [pick, setPick] = useState<Picked>()
   const [focus, setFocus] = useState<Focus>()
+  const [elements, setElements] = useState<readonly ExcalidrawElement[]>([])
+  const [naming, setNaming] = useState<'new' | 'old'>()
+  const saved = useMemo(() => usablePaths(paths, elements), [paths, elements])
+  // A saved path is showing while its own pick is the one that is lit.
+  const at = pick ? saved.findIndex((path) => path.pick === pick) : -1
+  const current = saved[at]
+  /** Where the page was before the first saved path moved it. */
+  const home = useRef<Pick<AppState, 'scrollX' | 'scrollY' | 'zoom'>>(undefined)
+
+  const goHome = useCallback(() => {
+    if (home.current) api.updateScene({ appState: home.current })
+    home.current = undefined
+  }, [api])
+  useEffect(() => goHome, [goHome])
+
+  const lightAll = useCallback(() => {
+    setPick(undefined)
+    setNaming(undefined)
+    goHome()
+  }, [goHome])
+
+  const show = useCallback(
+    (path: SavedPath) => {
+      const { scrollX, scrollY, zoom } = api.getAppState()
+      home.current ??= { scrollX, scrollY, zoom }
+      setPick(path.pick)
+      setNaming(undefined)
+      const shapes = planFlow(api.getSceneElements(), path.pick).focus?.shapes
+      if (!shapes?.length) return
+      api.scrollToContent(shapes, {
+        fitToViewport: true, viewportZoomFactor: 0.8, maxZoom: 1.6, canvasOffsets: { bottom: 90 }, animate: !prefersStill(), duration: 500,
+      })
+    },
+    [api],
+  )
+
+  // Like slides. Remote controls for presentations send the Page keys.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const step = { ArrowRight: 1, PageDown: 1, ArrowLeft: -1, PageUp: -1 }[event.key]
+      if (!step || !saved.length || event.target instanceof HTMLInputElement || document.querySelector('dialog[open]')) return
+      event.preventDefault()
+      event.stopPropagation()
+      const next = saved[at + step]
+      if (next) show(next)
+    }
+    addEventListener('keydown', onKeyDown, true)
+    return () => removeEventListener('keydown', onKeyDown, true)
+  }, [saved, at, show])
+
+  const save = (typed: string) => {
+    const name = typed.trim().slice(0, MAX_PATH_NAME)
+    setNaming(undefined)
+    if (!onPaths || !focus || !pick) return
+    if (naming === 'old') {
+      if (name && current) onPaths(paths.map((path) => (path === current ? { ...path, name } : path)))
+      return
+    }
+    // Without a way between two boxes, what is lit starts at the second one.
+    const kept: Picked = focus.missed && 'box' in pick && pick.to ? { box: pick.to } : pick
+    onPaths([...paths, { id: crypto.randomUUID(), name: name || suggest(focus), pick: kept }])
+    setPick(kept)
+  }
 
   useEffect(() => {
     pace.current = speed
@@ -83,12 +109,12 @@ export default function PlayLayer({ api, onStop }: { api: ExcalidrawImperativeAP
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return
-      if (pick) setPick(undefined)
+      if (pick) lightAll()
       else onStop()
     }
     addEventListener('keydown', onKeyDown)
     return () => removeEventListener('keydown', onKeyDown)
-  }, [onStop, pick])
+  }, [onStop, pick, lightAll])
 
   // A click picks what to light. A drag moves the page, as always.
   useEffect(() => {
@@ -106,6 +132,7 @@ export default function PlayLayer({ api, onStop }: { api: ExcalidrawImperativeAP
       const { scrollX, scrollY, zoom } = api.getAppState()
       const at: [number, number] = [(event.clientX - left) / zoom.value - scrollX, (event.clientY - top) / zoom.value - scrollY]
       const hit = pickAt(api.getSceneElements(), at, (event.pointerType === 'touch' ? 16 : 8) / zoom.value)
+      setNaming(undefined)
       setPick((now) => {
         if (!hit || !('box' in hit) || !now || !('box' in now)) return hit
         // After a way between two boxes, the next box starts afresh.
@@ -149,6 +176,7 @@ export default function PlayLayer({ api, onStop }: { api: ExcalidrawImperativeAP
         dimmed = ''
         setEmpty(!flow.trips.length && !flow.focus)
         setFocus(flow.focus)
+        setElements(elements)
       }
 
       const ratio = Math.min(2, devicePixelRatio)
@@ -165,84 +193,7 @@ export default function PlayLayer({ api, onStop }: { api: ExcalidrawImperativeAP
       context.setTransform(1, 0, 0, 1, 0, 0)
       context.clearRect(0, 0, width, height)
       context.strokeStyle = context.fillStyle = getComputedStyle(target).color
-      context.lineCap = 'round'
-      // Lights stay visible when zoomed out, and modest when zoomed in.
-      const size = Math.min(5, Math.max(2.6, 4.5 * zoom.value)) / zoom.value
-
-      /** How long ago this happened, once for each round it is still visible in. */
-      const ages = (at: number, visible: number) => {
-        const list = []
-        for (let age = (clock - at) % flow.period; age <= visible && age <= clock - at; age += flow.period) if (age >= 0) list.push(age)
-        return list
-      }
-
-      if (flow.focus) {
-        // The picked thread itself stays lit, between the lights too.
-        toScene()
-        context.globalAlpha = 0.5
-        context.lineWidth = size * 0.55
-        for (const path of flow.focus.paths) {
-          trace(context, path)
-          context.stroke()
-        }
-        // The line doesn't cross out the texts on it.
-        for (const label of flow.focus.labels) {
-          toScene()
-          outline(context, label, 3)
-          context.globalAlpha = 1
-          context.globalCompositeOperation = 'destination-out'
-          context.fill()
-          context.globalCompositeOperation = 'source-over'
-        }
-        for (const box of flow.focus.picked) {
-          toScene()
-          outline(context, box, 4 / Math.max(1, zoom.value))
-          context.globalAlpha = 0.9
-          context.lineWidth = size * 0.6
-          context.stroke()
-        }
-      }
-
-      for (const { box, at } of flow.glows) {
-        for (const age of ages(at, GLOW)) {
-          const part = age / GLOW
-          toScene()
-          outline(context, box, (3 + part * 7) / Math.max(1, zoom.value))
-          context.globalAlpha = (1 - part) ** 2 * 0.22
-          context.lineWidth = size * 2.6
-          context.stroke()
-          context.globalAlpha = (1 - part) ** 2 * 0.9
-          context.lineWidth = size * 0.5
-          context.stroke()
-        }
-      }
-
-      toScene()
-      for (const trip of flow.trips) {
-        const length = trip.reach.at(-1)!
-        for (const age of ages(trip.start, trip.duration + TAIL)) {
-          const at = (time: number) => spot(trip, Math.min(1, Math.max(0, time / trip.duration)) * length)
-          const steps = 14
-          let from = at(age - TAIL)
-          for (let i = 1; i <= steps; i++) {
-            const to = at(age - TAIL + (TAIL * i) / steps)
-            context.globalAlpha = (i / steps) ** 2 * 0.9
-            context.lineWidth = size * (0.4 + (0.6 * i) / steps)
-            context.beginPath()
-            context.moveTo(...from)
-            context.lineTo(...to)
-            context.stroke()
-            from = to
-          }
-          if (age > trip.duration) continue
-          for (const [radius, alpha] of [[3, 0.14], [1.9, 0.28], [1, 1]]) {
-            context.globalAlpha = alpha
-            context.beginPath()
-            context.arc(...from, size * radius, 0, 7)
-            context.fill()
-          }
-        }
-      }
+      drawLights(context, flow, clock, zoom.value, toScene)
     }
     frame = requestAnimationFrame(draw)
     return () => cancelAnimationFrame(frame)
@@ -254,16 +205,81 @@ export default function PlayLayer({ api, onStop }: { api: ExcalidrawImperativeAP
       <canvas ref={canvas} className="play-layer" aria-hidden="true" />
       <div className="play-bar" role="group" aria-label="Play mode">
         {empty && <p role="status">There are no arrows on this page yet. Connect your boxes with arrows to see the flow.</p>}
-        {!empty && <p role="status" key={focus ? 'focus' : 'hint'} className={focus ? 'thread' : 'thread hint'}>{focus ? describe(focus) : 'Pick a box or an arrow to light only its path.'}</p>}
-        {focus && (
-          <button type="button" className="button" onClick={() => setPick(undefined)}>
-            <Waypoints size={16} /> Light all
+        {!empty && !naming && (
+          <p role="status" key={focus ? 'focus' : 'hint'} className={current ? 'thread name' : focus ? 'thread' : 'thread hint'}>
+            {current ? current.name : focus ? describe(focus) : saved.length ? 'Press › to show the saved paths, or pick a box or an arrow.' : 'Pick a box or an arrow to light only its path.'}
+          </p>
+        )}
+        {naming && focus && (
+          <form
+            className="name-path"
+            onSubmit={(e) => {
+              e.preventDefault()
+              save(new FormData(e.currentTarget).get('name') as string)
+            }}
+            onKeyDown={(e) => {
+              e.stopPropagation()
+              if (e.key === 'Escape') setNaming(undefined)
+            }}
+          >
+            <input
+              name="name" className="name-input" aria-label="Name of the path" autoComplete="off" autoFocus maxLength={MAX_PATH_NAME}
+              defaultValue={naming === 'old' ? current?.name : suggest(focus)} onFocus={(e) => e.target.select()}
+            />
+            <button type="submit" className="button primary">Save</button>
+          </form>
+        )}
+        {saved.length > 0 && !naming && (
+          <div className="steps" role="group" aria-label="Saved paths">
+            <button type="button" className="icon-button" aria-label="Previous path" title="Previous path (←)" disabled={at <= 0} onClick={() => show(saved[at - 1])}>
+              <ChevronLeft size={18} />
+            </button>
+            <span>{current ? at + 1 : '–'} / {saved.length}</span>
+            <button type="button" className="icon-button" aria-label="Next path" title="Next path (→)" disabled={at >= saved.length - 1} onClick={() => show(saved[at + 1])}>
+              <ChevronRight size={18} />
+            </button>
+            {current && onPaths && (
+              <Menu
+                label={`Actions for ${current.name}`}
+                className="icon-button"
+                items={[
+                  { label: 'Rename', run: () => setNaming('old') },
+                  { label: 'Move earlier', disabled: at === 0, run: () => onPaths(movePath(paths, saved, current.id, -1)) },
+                  { label: 'Move later', disabled: at === saved.length - 1, run: () => onPaths(movePath(paths, saved, current.id, 1)) },
+                  {
+                    label: 'Delete', danger: true,
+                    run: () => {
+                      if (!confirm(`Delete the saved path "${current.name}"? The drawing stays as it is.`)) return
+                      onPaths(paths.filter((path) => path !== current))
+                      lightAll()
+                    },
+                  },
+                ]}
+              >
+                <MoreHorizontal size={16} />
+              </Menu>
+            )}
+          </div>
+        )}
+        {focus && !current && !naming && onPaths && paths.length < MAX_PATHS && (
+          <button type="button" className="button" aria-label="Save path" title="Keep this path, to show it again" onClick={() => setNaming('new')}>
+            <Bookmark size={16} /> <span>Save path</span>
+          </button>
+        )}
+        {focus && !naming && (
+          <button type="button" className="button" aria-label="Light all" title="Light all" onClick={lightAll}>
+            <Waypoints size={16} /> <span>Light all</span>
+          </button>
+        )}
+        {!empty && !naming && onVideo && (
+          <button type="button" className="button" aria-label="Video" title="Download what is lit as a video" onClick={() => onVideo(pick, current?.name)}>
+            <Clapperboard size={16} /> <span>Video</span>
           </button>
         )}
         <button type="button" className="button stop" onClick={onStop}>
           <Square size={15} /> Stop
         </button>
-        {!empty && (
+        {!empty && !naming && (
           <button type="button" className="button" title="Change the speed" onClick={() => setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length])}>
             <Gauge size={16} /> {{ 0.5: 'Slow', 1: 'Normal', 2: 'Fast' }[speed]}
           </button>

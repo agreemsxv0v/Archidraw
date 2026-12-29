@@ -19,6 +19,7 @@
     "@fontsource/chakra-petch": "^6.0.1",
     "idb": "^8.0.4",
     "lucide-react": "^1.96.0",
+    "mediabunny": "^1.66.8",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",

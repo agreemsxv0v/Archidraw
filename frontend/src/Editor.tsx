@@ -17,6 +17,7 @@ import { exportPdf, exportPng, exportProjectFile, exportSvg, filesToPages, makeT
 import { markSeen, newComments } from './seen'
 import { onceInCloud, useSync } from './sync'
 import { Menu, messageOf, NameInput, pickFiles } from './ui'
+import type { Shot } from './video'
 
 const IMAGES = 'image/png,image/jpeg,image/svg+xml,image/webp,image/gif,image/bmp,image/avif'
 
@@ -152,6 +153,20 @@ function Workspace({ ref, initialProject, onExit, theme, onToggleTheme }: Props 
       await canvas.current?.flush().catch(() => {})
       await work(async (id) => (id === active.id && canvas.current?.unsaved()) || loadPage(id))
     })
+
+  const filming = useRef(false)
+  /** `shots` missing means the whole page and all its saved paths. */
+  const makeVideo = (shots?: Shot[]) => {
+    if (filming.current) return
+    filming.current = true
+    const { name, id } = active
+    void exportWith(async (read) => {
+      const { allShots, exportVideo } = await import('./video')
+      const page = await read(id)
+      const title = shots?.length === 1 && shots[0].name
+      await exportVideo(page, shots ?? allShots(page), theme === 'dark', `${project.name} - ${title || name}`, setProgress)
+    }).finally(() => (filming.current = false))
+  }
 
   const canLeave = async () => {
     try {
@@ -299,6 +314,7 @@ function Workspace({ ref, initialProject, onExit, theme, onToggleTheme }: Props 
             items={[
               { label: 'This page as PNG', run: () => exportWith(async (read) => exportPng(await read(active.id), pageFileName)) },
               { label: 'This page as SVG', run: () => exportWith(async (read) => exportSvg(await read(active.id), pageFileName)) },
+              { label: 'This page as video', hint: 'Moving lights, and your saved paths', run: () => makeVideo() },
               { label: 'All pages as PDF', run: () => exportWith((read) => exportPdf(project, read, setProgress)) },
               { label: 'Project file', hint: 'Editable backup you can open again', run: () => exportWith((read) => exportProjectFile(project, read)) },
             ]}
@@ -406,7 +422,7 @@ function Workspace({ ref, initialProject, onExit, theme, onToggleTheme }: Props 
           </aside>
         )}
         <main>
-          <Canvas key={`${active.id} ${reload}`} ref={canvas} projectId={project.id} pageId={active.id} theme={theme} playing={playing} full={full} onFull={enter} onStop={stop} onStatus={setStatus} onThumb={onThumb} />
+          <Canvas key={`${active.id} ${reload}`} ref={canvas} projectId={project.id} pageId={active.id} theme={theme} playing={playing} full={full} onFull={enter} onVideo={(pick, name) => makeVideo([{ pick, name }])} onStop={stop} onStatus={setStatus} onThumb={onThumb} />
           {full && (
             <FullScreenBar
               page={project.pages.indexOf(active)}

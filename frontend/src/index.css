@@ -201,6 +201,14 @@ li:hover > .cover .pattern path { stroke: var(--accent); }
 .play-bar p { flex: 0 1 100%; max-width: 440px; padding: 10px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); text-align: center; }
 /* Full screen: only the drawing, its tools and a small bar. */
 .play-bar .thread { flex: 0 1 auto; max-width: min(520px, 100%); padding: 7px 14px; font-size: 14px; pointer-events: none; overflow-wrap: anywhere; }
+.play-bar .name { font: 600 17px/1.3 var(--title); }
+.play-bar .steps { display: flex; align-items: center; gap: 2px; padding: 1px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font-size: 14px; white-space: nowrap; }
+.play-bar .menu-list { top: auto; bottom: calc(100% + 8px); }
+.play-bar .menu-list button { font-weight: 400; }
+.play-bar .menu-list button.danger { color: var(--danger); }
+.play-bar .button.primary { color: var(--accent-text); }
+.name-path { display: flex; gap: 6px; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.name-path .name-input { width: min(300px, 56vw); }
 .play-bar .hint { animation: hint 7s forwards; }
 @keyframes hint { 85% { opacity: 1; } to { opacity: 0; visibility: hidden; } }
 .full > :is(.topbar, .page-tabs), .full :is(.rail, aside) { display: none; }
@@ -261,6 +269,8 @@ aside h3 { margin-bottom: 6px; font-size: 13px; color: var(--muted); }
   :root .excalidraw .layer-ui__wrapper__top-right { gap: .4rem; }
   .excalidraw:not(.excalidraw--mobile) .arrow-styles button { width: 28px; }
   :root .excalidraw .default-sidebar-trigger .sidebar-trigger__label { display: none; }
+  /* It is in the canvas menu too. */
+  .arrow-styles.tidy { display: none; }
 }
 
 /* The page's background, in the canvas menu */
@@ -301,6 +311,9 @@ aside h3 { margin-bottom: 6px; font-size: 13px; color: var(--muted); }
   .full-bar, .viewer .full-bar { right: 12px; bottom: 78px; }
   /* The Play buttons need the bottom. The drawing tools at the top are away then. */
   .full:has(.play-bar) .full-bar { top: 12px; bottom: auto; }
+  .play-bar .button:not([aria-label='Save path']) > span { display: none; }
+  .play-bar .thread { padding: 5px 12px; font-size: 13px; }
+  .play-bar .thread.name { font-size: 16px; }
   .workspace > main { order: -1; min-height: 0; }
   .rail { flex-direction: row; width: auto; height: 60px; padding: 4px 8px; border-right: 0; border-top: 1px solid var(--line); }
   .rail button { flex: 1; align-content: center; padding: 0; }
