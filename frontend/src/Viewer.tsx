@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, CopyPlus, MessageSquare, Moon, Play, Sun } from 'lucide-react'
+import { ArrowLeft, CopyPlus, Maximize, MessageSquare, Moon, Play, Sun } from 'lucide-react'
 import { Excalidraw, restoreElements } from '@excalidraw/excalidraw'
 import '@excalidraw/excalidraw/index.css'
 import type { BinaryFiles, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types'
@@ -7,6 +7,7 @@ import { api, ApiError, type SharedProject } from './api'
 import type { Theme } from './App'
 import CommentsPanel from './CommentsPanel'
 import { createProject, fileIdsIn, type NewPage, type PageContent } from './db'
+import { FullScreenBar, useFullScreen } from './FullScreen'
 import PlayLayer from './PlayLayer'
 import { makeThumb } from './scene'
 import { useSync } from './sync'
@@ -44,6 +45,7 @@ export default function Viewer({ shareId, onExit, onOpen, theme, onToggleTheme }
   const { user } = useSync()
   const [playing, setPlaying] = useState(false)
   const stop = useCallback(() => setPlaying(false), [])
+  const { full, enter, exit } = useFullScreen()
   const [copying, setCopying] = useState(false)
   const [error, setError] = useState<string>()
 
@@ -93,7 +95,7 @@ export default function Viewer({ shareId, onExit, onOpen, theme, onToggleTheme }
   }
 
   return (
-    <div className="editor viewer">
+    <div className={full ? 'editor viewer full' : 'editor viewer'}>
       <header className="topbar">
         <button type="button" className="icon-button" aria-label="Go to Archidraw" title="Go to Archidraw" onClick={onExit}>
           <ArrowLeft size={18} />
@@ -101,9 +103,14 @@ export default function Viewer({ shareId, onExit, onOpen, theme, onToggleTheme }
         <strong className="project-name">{project?.name ?? 'Shared project'}</strong>
         <span className="status">View only</span>
         <div className="actions">
-          <button type="button" className="icon-button" onClick={onToggleTheme} aria-label={theme === 'dark' ? 'Use light theme' : 'Use dark theme'}>
+          <button type="button" className="icon-button theme" onClick={onToggleTheme} aria-label={theme === 'dark' ? 'Use light theme' : 'Use dark theme'}>
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
           </button>
+          {project && (
+            <button type="button" className="icon-button" onClick={enter} aria-label="Full screen" title="Full screen">
+              <Maximize size={18} />
+            </button>
+          )}
           {project && (
             <button type="button" className="button" aria-label="Play" title="Show how data flows along the arrows" aria-pressed={playing} onClick={() => setPlaying(!playing)}>
               <Play size={16} /> <span>Play</span>
@@ -146,13 +153,26 @@ export default function Viewer({ shareId, onExit, onOpen, theme, onToggleTheme }
       <div className="workspace">
         <main>
           {shown && shown.id === pageId ? (
-            <Picture key={shown.id} content={shown.content} theme={theme} playing={playing} onStop={stop} />
+            <Picture key={shown.id} content={shown.content} theme={theme} playing={playing} full={full} onStop={stop} />
           ) : (
             !error && (
               <p className="notice" role="status">
                 Opening… This can take a minute if the server was asleep.
               </p>
             )
+          )}
+          {full && project && (
+            <FullScreenBar
+              page={project.pages.findIndex((p) => p.id === pageId)}
+              pages={project.pages.length}
+              onPage={(i) => {
+                setError(undefined)
+                setPageId(project.pages[i].id)
+              }}
+              playing={playing}
+              onPlay={() => setPlaying(!playing)}
+              onExit={exit}
+            />
           )}
         </main>
         {talking && project && pageId && (
@@ -172,9 +192,18 @@ export default function Viewer({ shareId, onExit, onOpen, theme, onToggleTheme }
   )
 }
 
-function Picture({ content, theme, playing, onStop }: { content: PageContent; theme: Theme; playing: boolean; onStop: () => void }) {
+function Picture({ content, theme, playing, full, onStop }: { content: PageContent; theme: Theme; playing: boolean; full: boolean; onStop: () => void }) {
   const [canvas, setCanvas] = useState<ExcalidrawImperativeAPI | null>(null)
   const fitted = useRef(false)
+  const showAll = useCallback(() => {
+    if (canvas) canvas.scrollToContent(canvas.getSceneElements(), { fitToViewport: true, viewportZoomFactor: 0.9, animate: false })
+  }, [canvas])
+  // Shows the whole drawing again, once the screen has its new size.
+  useEffect(() => {
+    if (!fitted.current) return
+    const timer = setTimeout(showAll, 400)
+    return () => clearTimeout(timer)
+  }, [full, showAll])
   if (!content.elements.length) return <p className="notice">This page is empty.</p>
   return (
     <div className="canvas">
@@ -183,10 +212,10 @@ function Picture({ content, theme, playing, onStop }: { content: PageContent; th
         initialData={{ elements: content.elements, files: content.files, appState: content.view }}
         viewModeEnabled
         theme={theme}
-        onChange={(elements) => {
+        onChange={() => {
           if (fitted.current || !canvas) return
           fitted.current = true
-          requestAnimationFrame(() => canvas.scrollToContent(elements, { fitToViewport: true, viewportZoomFactor: 0.9, animate: false }))
+          requestAnimationFrame(showAll)
         }}
       />
       {playing && canvas && <PlayLayer api={canvas} onStop={onStop} />}

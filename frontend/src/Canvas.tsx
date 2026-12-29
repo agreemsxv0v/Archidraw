@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, type DragEvent, type Ref, type TouchEvent } from 'react'
+import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useRef, useState, type DragEvent, type Ref, type TouchEvent } from 'react'
+import { Maximize } from 'lucide-react'
 import {
   CaptureUpdateAction, Excalidraw, getCommonBounds, MainMenu, useHandleLibrary, viewportCoordsToSceneCoords,
 } from '@excalidraw/excalidraw'
@@ -33,12 +34,15 @@ export type CanvasHandle = {
 const SAVE_DELAY = 500
 const THUMB_DELAY = 1500
 
-export default function Canvas({ ref, projectId, pageId, theme, playing, onStop, onStatus, onThumb }: {
+export default function Canvas({ ref, projectId, pageId, theme, playing, full, onFull, onStop, onStatus, onThumb }: {
   ref: Ref<CanvasHandle>
   projectId: string
   pageId: string
   theme: Theme
   playing: boolean
+  /** Whether it fills the screen. */
+  full: boolean
+  onFull: () => void
   onStop: () => void
   onStatus: (status: SaveStatus) => void
   onThumb: (pageId: string, thumb: string | undefined) => void
@@ -143,6 +147,17 @@ export default function Canvas({ ref, projectId, pageId, theme, playing, onStop,
     }
     api?.scrollToContent(elements, { fitToViewport: true, viewportZoomFactor, canvasOffsets, animate: false })
   }
+
+  // Shows the whole drawing, once the screen has its new size.
+  const showAll = useEffectEvent(() => {
+    const elements = api?.getSceneElements() ?? []
+    if (elements.length) show(elements, 0.93)
+  })
+  useEffect(() => {
+    if (!full || !api) return
+    const timer = setTimeout(showAll, 400)
+    return () => clearTimeout(timer)
+  }, [full, api])
 
   const onChange = (elements: readonly ExcalidrawElement[], state: AppState, files: BinaryFiles) => {
     if (!fitted.current && api) {
@@ -320,6 +335,11 @@ export default function Canvas({ ref, projectId, pageId, theme, playing, onStop,
           <MainMenu.DefaultItems.SearchMenu />
           <MainMenu.DefaultItems.ClearCanvas />
           <MainMenu.DefaultItems.Help />
+          {!full && (
+            <MainMenu.Item icon={<Maximize />} onSelect={onFull}>
+              Full screen
+            </MainMenu.Item>
+          )}
           <MainMenu.Separator />
           {api && <BackgroundPicker api={api} />}
         </MainMenu>

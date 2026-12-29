@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
-import { ArrowLeft, Download, FileStack, History, ImagePlus, MessageSquare, Moon, PanelLeft, Play, Share2, Shapes, Sun } from 'lucide-react'
+import { ArrowLeft, Download, FileStack, History, ImagePlus, Maximize, MessageSquare, Moon, PanelLeft, Play, Share2, Shapes, Sun } from 'lucide-react'
 import { api, ApiError } from './api'
 import type { Theme } from './App'
 import Canvas, { type CanvasHandle, type SaveStatus } from './Canvas'
 import { addPages, deletePage, getProject, loadPage, loadThumbs, projectLock, restoreVersion, saveThumb, updateProject, type NewPage, type Project, type Version } from './db'
 import { SyncStatus } from './Account'
 import CommentsPanel from './CommentsPanel'
+import { FullScreenBar, useFullScreen } from './FullScreen'
 import HistoryPanel from './HistoryPanel'
 import IconsPanel from './IconsPanel'
 import PagesPanel from './PagesPanel'
@@ -123,6 +124,7 @@ function Workspace({ ref, initialProject, onExit, theme, onToggleTheme }: Props 
     return () => removeEventListener('keydown', onKeyDown, true)
   }, [])
 
+  const { full, enter, exit } = useFullScreen()
   const stop = useCallback(() => setPlaying(false), [])
   const onThumb = useCallback((id: string, thumb: string | undefined) => setThumbs((t) => ({ ...t, [id]: thumb })), [])
 
@@ -245,7 +247,7 @@ function Workspace({ ref, initialProject, onExit, theme, onToggleTheme }: Props 
   const pageFileName = `${project.name} - ${active.name}`
 
   return (
-    <div className="editor">
+    <div className={full ? 'editor full' : 'editor'}>
       <header className="topbar">
         <button type="button" className="icon-button" aria-label="Back to projects" title="Back to projects" onClick={async () => (await canLeave()) && onExit()}>
           <ArrowLeft size={18} />
@@ -271,6 +273,9 @@ function Workspace({ ref, initialProject, onExit, theme, onToggleTheme }: Props 
         <div className="actions">
           <button type="button" className="icon-button theme" onClick={onToggleTheme} aria-label={theme === 'dark' ? 'Use light theme' : 'Use dark theme'}>
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+          </button>
+          <button type="button" className="icon-button go-full" onClick={enter} aria-label="Full screen" title="Full screen">
+            <Maximize size={18} />
           </button>
           <button type="button" className="button" aria-label="Play" title="Show how data flows along your arrows" aria-pressed={playing} onClick={() => setPlaying(!playing)}>
             <Play size={16} /> <span>Play</span>
@@ -401,7 +406,17 @@ function Workspace({ ref, initialProject, onExit, theme, onToggleTheme }: Props 
           </aside>
         )}
         <main>
-          <Canvas key={`${active.id} ${reload}`} ref={canvas} projectId={project.id} pageId={active.id} theme={theme} playing={playing} onStop={stop} onStatus={setStatus} onThumb={onThumb} />
+          <Canvas key={`${active.id} ${reload}`} ref={canvas} projectId={project.id} pageId={active.id} theme={theme} playing={playing} full={full} onFull={enter} onStop={stop} onStatus={setStatus} onThumb={onThumb} />
+          {full && (
+            <FullScreenBar
+              page={project.pages.indexOf(active)}
+              pages={project.pages.length}
+              onPage={(i) => afterSave(() => setActiveId(project.pages[i].id))}
+              playing={playing}
+              onPlay={() => setPlaying(!playing)}
+              onExit={exit}
+            />
+          )}
           {progress && <div className="progress" role="status">{progress}</div>}
         </main>
       </div>

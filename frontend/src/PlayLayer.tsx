@@ -137,7 +137,7 @@ export default function PlayLayer({ api, onStop }: { api: ExcalidrawImperativeAP
       <canvas ref={canvas} className="play-layer" aria-hidden="true" />
       <div className="play-bar" role="group" aria-label="Play mode">
         {empty && <p role="status">There are no arrows on this page yet. Connect your boxes with arrows to see the flow.</p>}
-        <button type="button" className="button" onClick={onStop}>
+        <button type="button" className="button stop" onClick={onStop}>
           <Square size={15} /> Stop
         </button>
         {!empty && (
