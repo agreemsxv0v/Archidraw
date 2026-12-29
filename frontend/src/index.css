@@ -220,8 +220,41 @@ aside h3 { margin-bottom: 6px; font-size: 13px; color: var(--muted); }
 .progress { position: absolute; z-index: 10; left: 50%; bottom: 80px; transform: translateX(-50%); padding: 10px 18px; border-radius: 8px; background: var(--text); color: var(--bg); font-weight: 600; }
 
 /* Match the drawing tools to the rest of the app. */
-.canvas .excalidraw { --color-primary: #1f4fd8; --color-primary-darker: #1a43b8; --color-primary-darkest: #153796; --color-primary-light: #dfe7fc; --color-surface-primary-container: #dfe7fc; --color-on-primary-container: #153796; }
-.canvas .excalidraw.theme--dark { --color-primary: #58c6ff; --color-primary-darker: #7fd3ff; --color-primary-darkest: #a8e1ff; --color-primary-light: #10304a; --color-surface-primary-container: #10304a; --color-on-primary-container: #d3efff; --island-bg-color: #0e1626; --color-surface-low: #18233a; }
+:root .excalidraw { --color-primary: #1f4fd8; --color-primary-darker: #1a43b8; --color-primary-darkest: #153796; --color-primary-light: #dfe7fc; --color-surface-primary-container: #dfe7fc; --color-on-primary-container: #153796; --color-primary-hover: #1a43b8; --color-brand-hover: #1a43b8; --color-brand-active: #153796; --color-logo-text: #153796; --color-selection: #1f4fd8; --color-slider-track: #c5d3f5; --color-slider-thumb: #1f4fd8; --color-surface-high: #e4e9f1; --color-surface-mid: #eef1f6; --color-surface-low: #e9edf4; }
+:root .excalidraw.theme--dark { --color-primary: #58c6ff; --color-primary-darker: #7fd3ff; --color-primary-darkest: #a8e1ff; --color-primary-light: #10304a; --color-surface-primary-container: #10304a; --color-on-primary-container: #d3efff; --color-primary-light-darker: #15405f; --color-primary-hover: #7fd3ff; --color-brand-hover: #7fd3ff; --color-brand-active: #a8e1ff; --color-logo-text: #d3efff;
+  --island-bg-color: #0e1626; --color-surface-lowest: #070b14; --color-surface-low: #18233a; --color-surface-mid: #18233a; --color-surface-high: #22314d; --button-hover-bg: #22314d;
+  --default-bg-color: #0e1626; --input-bg-color: #0a1120; --input-border-color: #253552; --input-hover-bg-color: #18233a; --popup-secondary-bg-color: #18233a; --dialog-border-color: #253552;
+  --button-gray-1: #18233a; --button-gray-2: #22314d; --button-gray-3: #2c3e60; --scrollbar-thumb: #2c3e60; --scrollbar-thumb-hover: #3a5080;
+  --color-slider-track: #22405e; --color-slider-thumb: #58c6ff;
+  /* Drawn on the canvas, which turns it light. */
+  --color-selection: #0b5f9c;
+}
+
+:root .excalidraw.theme--dark.excalidraw :is(.App-mobile-menu, .App-menu__left) { --button-hover-bg: #2c3e60; }
+:root .excalidraw.theme--dark.excalidraw :is(.dropdown-menu-button, .HelpDialog__btn):hover { --background: #2c3e60; }
+:root .excalidraw.excalidraw.excalidraw .layer-ui__search-header .ExcTextField__input { background-color: var(--sunken); }
+:root .excalidraw .confirm-dialog-buttons { margin-top: 20px; }
+
+/* Small windows: keeps the Library button from being pushed off the side. */
+@media (max-width: 1200px) {
+  :root .excalidraw .App-menu_top { grid-template-columns: auto 1fr auto; grid-gap: .4rem; }
+  :root .excalidraw .layer-ui__wrapper__top-right { gap: .4rem; }
+  .excalidraw:not(.excalidraw--mobile) .arrow-styles button { width: 28px; }
+  :root .excalidraw .default-sidebar-trigger .sidebar-trigger__label { display: none; }
+}
+
+/* The page's background, in the canvas menu */
+.backgrounds { padding: 8px 10px 6px; color: var(--text); font-size: 14px; }
+.backgrounds > div { display: flex; gap: 8px; margin-top: 8px; }
+.backgrounds button, .backgrounds label { position: relative; display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 7px; background: none; color: var(--text); cursor: pointer; }
+.backgrounds i { width: 100%; height: 100%; border-radius: 6px; }
+/* As it will look: the canvas does the same. */
+[data-theme='dark'] .backgrounds i { filter: invert(93%) hue-rotate(180deg); }
+.backgrounds :is(button, label):hover { border-color: var(--muted); }
+.backgrounds button[aria-pressed='true'], .backgrounds label[data-chosen] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.backgrounds button:focus-visible, .backgrounds label:focus-within { outline: 2px solid var(--accent); outline-offset: 3px; }
+.backgrounds input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.excalidraw--mobile .backgrounds :is(button, label) { width: 36px; height: 36px; }
 
 @media (max-width: 760px) {
   aside { position: absolute; z-index: 5; left: 70px; top: 0; bottom: 0; box-shadow: 8px 0 24px rgb(10 20 45 / .2); }

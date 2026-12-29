@@ -18,7 +18,7 @@ function onPaper(image: HTMLImageElement) {
   let dark = 0
   for (let i = 0; i < data.length; i += 4) {
     const light = (data[i] * 0.3 + data[i + 1] * 0.59 + data[i + 2] * 0.11) / 255
-    if (light > 0.93) white++
+    if (light > 0.88) white++
     else if (light < 0.6) dark++
   }
   return white > SIDE * SIDE * 0.4 && dark < SIDE * SIDE * 0.06

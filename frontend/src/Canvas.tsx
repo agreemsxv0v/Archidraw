@@ -7,6 +7,7 @@ import type { AppState, BinaryFiles, ExcalidrawImperativeAPI } from '@excalidraw
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types'
 import type { Theme } from './App'
 import ArrowStyles, { loadDrawingStyle, saveDrawingStyle } from './ArrowStyles'
+import BackgroundPicker from './BackgroundPicker'
 import { libraryAdapter, loadPage, savePage, saveThumb, tidy, type PageContent } from './db'
 import { ICON_DRAG_TYPE } from './IconsPanel'
 import PlayLayer from './PlayLayer'
@@ -320,7 +321,7 @@ export default function Canvas({ ref, projectId, pageId, theme, playing, onStop,
           <MainMenu.DefaultItems.ClearCanvas />
           <MainMenu.DefaultItems.Help />
           <MainMenu.Separator />
-          <MainMenu.DefaultItems.ChangeCanvasBackground />
+          {api && <BackgroundPicker api={api} />}
         </MainMenu>
       </Excalidraw>
       {playing && api && <PlayLayer api={api} onStop={onStop} />}
