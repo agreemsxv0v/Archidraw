@@ -19,6 +19,8 @@ Then open http://localhost:5173. Drawing works without the backend; to log in an
 | `src/scene.ts` | Image/PDF import and PNG/SVG/PDF/project export |
 | `src/templates.ts` | Ready-made pages: add new templates here |
 | `src/sheet.ts` | The boxes, tables and arrows that templates and text diagrams are made of |
+| `src/Backdrop.tsx`, `src/circuit.ts` | The home page's background of lines and signals, and the pattern of empty projects |
+| `src/Thumb.tsx` | Small pictures of pages, turned dark in the dark theme |
 | `src/outline.ts`, `src/diagram.ts`, `src/TextDialog.tsx` | Diagrams from text: reading it, laying it out, and the window to write it in |
 | `src/ArrowStyles.tsx` | Arrow style buttons, and remembering the last drawing style |
 | `src/icons.ts` | The architecture icon list: add new icons here |

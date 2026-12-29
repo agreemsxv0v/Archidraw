@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { TextCursorInput } from 'lucide-react'
 import type { NewPage } from './db'
 import type { Template } from './templates'
+import Thumb from './Thumb'
 import { Dialog, messageOf } from './ui'
 
 export default function TemplateDialog({ onPick, onText, onClose }: {
@@ -31,7 +32,7 @@ export default function TemplateDialog({ onPick, onText, onClose }: {
         {templates?.map(({ about, page }) => (
           <li key={page.name}>
             <button type="button" className="template" onClick={() => onPick(page)}>
-              <span className="cover"><img src={page.thumb} alt="" /></span>
+              <span className="cover">{page.thumb && <Thumb src={page.thumb} />}</span>
               <strong>{page.name}</strong>
               <small>{about}</small>
             </button>

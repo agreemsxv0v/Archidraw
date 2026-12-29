@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { LayoutTemplate, MoreHorizontal, Plus, TextCursorInput } from 'lucide-react'
 import type { PageMeta } from './db'
+import Thumb from './Thumb'
 import { Menu, NameInput } from './ui'
 
 export default function PagesPanel({ pages, activeId, thumbs, onSelect, onAdd, onAddTemplate, onText, onRename, onDuplicate, onMove, onDelete }: {
@@ -58,7 +59,7 @@ export default function PagesPanel({ pages, activeId, thumbs, onSelect, onAdd, o
             }}
           >
             <button type="button" className="cover" aria-current={page.id === activeId ? 'page' : undefined} aria-label={`Open ${page.name}`} onClick={() => onSelect(page.id)}>
-              {thumbs[page.id] ? <img src={thumbs[page.id]} alt="" draggable={false} /> : <span>Empty page</span>}
+              {thumbs[page.id] ? <Thumb src={thumbs[page.id]!} /> : <span>Empty page</span>}
             </button>
             <div className="caption">
               {renaming === page.id ? (

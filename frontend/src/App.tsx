@@ -20,7 +20,7 @@ export default function App() {
   const [theme, setTheme] = useState<Theme>(() => {
     const saved = localStorage.getItem('archidraw-theme')
     if (saved === 'light' || saved === 'dark') return saved
-    return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+    return 'dark'
   })
 
   useEffect(startSync, [])
@@ -47,6 +47,7 @@ export default function App() {
 
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme
+    document.querySelector<HTMLMetaElement>('meta[name=theme-color]')!.content = theme === 'dark' ? '#070b14' : '#eef1f6'
     localStorage.setItem('archidraw-theme', theme)
   }, [theme])
 

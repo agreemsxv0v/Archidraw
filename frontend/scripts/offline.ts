@@ -29,8 +29,8 @@ export function offline(): Plugin {
         const found = new Set<string>()
         for (const item of Object.values(bundle)) {
           if (item.type !== 'chunk') {
-            // The font of Excalidraw's menus.
-            if (/Assistant-.*\.woff2$/.test(item.fileName)) files.add(`/${item.fileName}`)
+            // The fonts of Excalidraw's menus and of our titles.
+            if (/(Assistant|chakra-petch)-.*\.woff2$/.test(item.fileName)) files.add(`/${item.fileName}`)
             continue
           }
           const part = PARTS.find((path) => item.facadeModuleId?.replaceAll('\\', '/').endsWith(`/${path}`))

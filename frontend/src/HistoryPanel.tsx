@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { listVersions, localChanges, type Project, type Version } from './db'
+import Thumb from './Thumb'
 import { messageOf } from './ui'
 
 const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' })
@@ -42,7 +43,7 @@ export default function HistoryPanel({ project, pageId, onRestore }: { project: 
       {items.map((version) => (
         <li key={`${version.pageId} ${version.at}`}>
           <button type="button" className="cover" aria-label={`Restore ${label(version)}`} title="Restore this version" onClick={() => onRestore(version)}>
-            {version.thumb ? <img src={version.thumb} alt="" /> : <span>No preview</span>}
+            {version.thumb ? <Thumb src={version.thumb} /> : <span>No preview</span>}
           </button>
           <div className="caption">
             <span>{label(version)}</span>

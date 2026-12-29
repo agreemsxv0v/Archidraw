@@ -5,12 +5,15 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/icons/apple-touch.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#1b212d" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#070b14" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="Draw architecture diagrams, mark up images and PDFs, and keep it all in pages." />
     <title>Archidraw</title>
     <script>
+      // Before the first paint, so the page doesn't flash in the wrong colours. App.tsx takes over.
+      try {
+        document.documentElement.dataset.theme = localStorage.getItem('archidraw-theme') === 'light' ? 'light' : 'dark'
+      } catch {}
       // Must be set before Excalidraw loads, so it uses our own copy of its fonts.
       window.EXCALIDRAW_ASSET_PATH = '/vendor/excalidraw/'
     </script>

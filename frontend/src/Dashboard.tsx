@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState, type PointerEvent } from 'react'
 import { Folder, FolderOpen, LayoutTemplate, Moon, MoreHorizontal, Plus, Search, Sun } from 'lucide-react'
 import AccountButton, { EmailNotices } from './Account'
 import type { Theme } from './App'
+import { Backdrop, Pattern } from './Backdrop'
 import { createProject, deleteClosedProject, listProjects, loadThumbs, updateProject, type NewPage, type Project } from './db'
 import FolderDialog from './FolderDialog'
 import Hero from './Hero'
-import { prefersStill } from './motion'
 import { newComments } from './seen'
 import { requestSync, useSync } from './sync'
 import TemplateDialog from './TemplateDialog'
 import TextDialog from './TextDialog'
+import Thumb from './Thumb'
 import { Menu, messageOf, NameInput, pickFiles } from './ui'
 
 /** With fewer projects than this, all of them are in view anyway. */
@@ -30,26 +31,20 @@ function ago(time: number) {
   return day.format(time)
 }
 
-/** Dots like the ones on a drawing canvas, brighter around the pointer. */
-function Grid() {
-  const root = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (prefersStill() || !matchMedia('(hover: hover)').matches) return
-    let frame = 0
-    const follow = ({ clientX, clientY }: PointerEvent) => {
-      cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(() => {
-        root.current?.style.setProperty('--x', `${clientX}px`)
-        root.current?.style.setProperty('--y', `${clientY}px`)
-      })
-    }
-    addEventListener('pointermove', follow, { passive: true })
-    return () => {
-      removeEventListener('pointermove', follow)
-      cancelAnimationFrame(frame)
-    }
-  }, [])
-  return <div className="grid" ref={root} aria-hidden="true" />
+/** Tells each card where the pointer is, for the light on its edge and its tilt. */
+function light({ currentTarget, clientX, clientY, pointerType }: PointerEvent<HTMLUListElement>) {
+  if (pointerType === 'touch') return
+  const cards = [...currentTarget.children] as HTMLElement[]
+  const boxes = cards.map((card) => card.getBoundingClientRect())
+  cards.forEach(({ style }, i) => {
+    const x = clientX - boxes[i].left
+    const y = clientY - boxes[i].top
+    style.setProperty('--x', `${x}px`)
+    style.setProperty('--y', `${y}px`)
+    const part = (at: number, size: number) => Math.min(1, Math.max(0, at / size)) - 0.5
+    style.setProperty('--tilt-x', `${-6 * part(y, boxes[i].height)}deg`)
+    style.setProperty('--tilt-y', `${7 * part(x, boxes[i].width)}deg`)
+  })
 }
 
 export default function Dashboard({ onOpen, theme, onToggleTheme }: { onOpen: (id: string) => void; theme: Theme; onToggleTheme: () => void }) {
@@ -131,7 +126,7 @@ export default function Dashboard({ onOpen, theme, onToggleTheme }: { onOpen: (i
 
   return (
     <div className="dashboard">
-      <Grid />
+      <Backdrop />
       <header>
         <h1>
           <img src="/favicon.svg" alt="" width="32" height="32" /> Archidraw
@@ -250,7 +245,7 @@ export default function Dashboard({ onOpen, theme, onToggleTheme }: { onOpen: (i
               </nav>
             )}
             {!shown!.length && <p className="hint">No projects match "{query.trim()}"{folder && ` in ${folder}`}.</p>}
-            <ul className="projects">
+            <ul className="projects" onPointerMove={light}>
               {shown!.map((project, i) => {
                 const unread = newComments(project.id, sync.comments[project.id])
                 const thumb = project.pages[0] && thumbs[project.pages[0].id]
@@ -266,7 +261,7 @@ export default function Dashboard({ onOpen, theme, onToggleTheme }: { onOpen: (i
                       }}
                       aria-label={`Open ${project.name}`}
                     >
-                      {thumb ? <img src={thumb} alt="" /> : <span>Empty page</span>}
+                      {thumb ? <Thumb src={thumb} /> : <Pattern id={project.id} />}
                     </button>
                     <div className="caption">
                       <div>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { NewPage } from './db'
+import Thumb from './Thumb'
 import { Dialog, messageOf } from './ui'
 
 const EXAMPLE = `Mobile app -> API gateway
@@ -54,7 +55,7 @@ export default function TextDialog({ action, onDone, onClose }: { action: string
           <textarea value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} autoCapitalize="sentences" />
         </label>
         <div className="preview" aria-live="polite">
-          {drawn?.preview ? <img src={drawn.preview} alt="Preview of the diagram" /> : 'The preview appears here.'}
+          {drawn?.preview ? <Thumb src={drawn.preview} alt="Preview of the diagram" /> : 'The preview appears here.'}
         </div>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
