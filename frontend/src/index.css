@@ -268,14 +268,8 @@ aside h3 { margin-bottom: 6px; font-size: 13px; color: var(--muted); }
 :root .excalidraw .HelpDialog__header { flex-direction: column; gap: 4px; }
 .excalidraw .HelpDialog__header::before { content: "Archidraw"; padding-left: 42px; background: url(/favicon.svg) left center / 32px no-repeat; font: 600 22px/32px var(--title); }
 .excalidraw .HelpDialog__header::after { content: "Draw your architecture, light it up with Play, and share it."; font-size: 14px; opacity: .8; }
-/* The same for its Mermaid tool, which is the last thing under More tools. */
-:root .excalidraw .App-toolbar__extra-tools-dropdown button:last-child .dropdown-menu-item__text { gap: 0; font-size: 0; }
-:root .excalidraw .App-toolbar__extra-tools-dropdown button:last-child .dropdown-menu-item__text::after { content: "Mermaid to diagram"; font-size: .875rem; }
-:root .excalidraw .dialog-mermaid-title { font-size: 0; }
-:root .excalidraw .dialog-mermaid-title::after { content: "Mermaid to diagram"; font-size: 1.25rem; }
-:root .excalidraw .ttd-dialog-desc { font-size: 0; }
-:root .excalidraw .ttd-dialog-desc > * { display: none; }
-:root .excalidraw .ttd-dialog-desc::after { content: "Flowcharts, sequence diagrams and class diagrams become shapes you can edit. Other kinds are added as a picture."; font-size: 15px; }
+/* These lead to Excalidraw's own collection of shapes. */
+:root .excalidraw.excalidraw.excalidraw :is(.library-menu-browse-button, [data-testid='lib-dropdown--remove']) { display: none; }
 
 /* Small windows: keeps the Library button from being pushed off the side. */
 @media (max-width: 1200px) {
