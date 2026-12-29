@@ -8,6 +8,7 @@ import type { Theme } from './App'
 import CommentsPanel from './CommentsPanel'
 import { createProject, fileIdsIn, type NewPage, type PageContent } from './db'
 import { FullScreenBar, useFullScreen } from './FullScreen'
+import { focusHelp } from './help'
 import PlayLayer from './PlayLayer'
 import { makeThumb } from './scene'
 import { useSync } from './sync'
@@ -213,7 +214,8 @@ function Picture({ content, theme, playing, full, onStop }: { content: PageConte
         initialData={{ elements: content.elements, files: content.files, appState: { viewBackgroundColor: content.view?.viewBackgroundColor } }}
         viewModeEnabled
         theme={theme}
-        onChange={() => {
+        onChange={(_, state) => {
+          focusHelp(state)
           if (fitted.current || !canvas) return
           fitted.current = true
           requestAnimationFrame(showAll)

@@ -12,6 +12,7 @@ import ArrowStyles, { loadDrawingStyle, saveDrawingStyle } from './ArrowStyles'
 import BackgroundPicker from './BackgroundPicker'
 import { rejoin, remember, type Known } from './bindings'
 import { libraryAdapter, loadPage, savePage, saveThumb, tidy, type PageContent } from './db'
+import { focusHelp } from './help'
 import { ICON_DRAG_TYPE } from './IconsPanel'
 import { readPaths, type SavedPath } from './paths'
 import PlayLayer from './PlayLayer'
@@ -198,6 +199,7 @@ export default function Canvas({ ref, projectId, pageId, theme, playing, full, o
         )
       }
     }
+    focusHelp(state)
     saveDrawingStyle(state)
     // This runs on every pointer move, so skip anything that isn't a real change.
     const drawing = elements.reduce((sum, el) => sum + el.version, elements.length) + state.viewBackgroundColor + Object.keys(files).length
