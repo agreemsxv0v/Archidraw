@@ -1,9 +1,14 @@
 import { useEffect, useState } from 'react'
+import { TextCursorInput } from 'lucide-react'
 import type { NewPage } from './db'
 import type { Template } from './templates'
 import { Dialog, messageOf } from './ui'
 
-export default function TemplateDialog({ onPick, onClose }: { onPick: (page: NewPage) => void; onClose: () => void }) {
+export default function TemplateDialog({ onPick, onText, onClose }: {
+  onPick: (page: NewPage) => void
+  onText?: () => void
+  onClose: () => void
+}) {
   const [templates, setTemplates] = useState<Template[]>()
   const [error, setError] = useState<string>()
 
@@ -17,6 +22,11 @@ export default function TemplateDialog({ onPick, onClose }: { onPick: (page: New
     <Dialog title="Choose a template" wide onClose={onClose}>
       {error && <p className="error" role="alert">Templates couldn't be loaded. {error}</p>}
       {!templates && !error && <p className="hint">Loading templates…</p>}
+      {onText && (
+        <button type="button" className="button from-text" onClick={onText}>
+          <TextCursorInput size={16} /> Or write it as text, and let Archidraw draw it
+        </button>
+      )}
       <ul>
         {templates?.map(({ about, page }) => (
           <li key={page.name}>

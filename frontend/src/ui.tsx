@@ -70,21 +70,28 @@ export function Menu({ label, className, children, items }: {
 }
 
 /** A small window over the page. */
-export function Dialog({ title, wide, onClose, children }: { title: string; wide?: boolean; onClose: () => void; children: ReactNode }) {
+export function Dialog({ title, wide, roomy, onClose, children }: {
+  title: string
+  wide?: boolean
+  /** As wide, but for typing in. */
+  roomy?: boolean
+  onClose: () => void
+  children: ReactNode
+}) {
   const dialog = useRef<HTMLDialogElement>(null)
   const titleId = useId()
 
   useEffect(() => {
     const element = dialog.current!
     element.showModal()
-    element.querySelector('input')?.focus()
+    element.querySelector<HTMLElement>('input, textarea')?.focus()
     return () => element.close()
   }, [])
 
   return (
     <dialog
       ref={dialog}
-      className={wide ? 'dialog' : 'dialog account-dialog'}
+      className={wide || roomy ? 'dialog' : 'dialog account-dialog'}
       aria-labelledby={titleId}
       // Keeps typing here from reaching the drawing's shortcuts.
       onKeyDown={(e) => e.stopPropagation()}

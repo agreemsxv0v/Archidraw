@@ -28,8 +28,10 @@ While developing, emails aren't sent: they are printed where the server runs, li
 | `app/main.py` | App setup, request size limit, protection from other sites |
 | `app/routes/auth.py` | Sign up, log in, reset a password, confirm an email, delete an account |
 | `app/routes/projects.py` | Projects, pages and images, and view-only links to them |
+| `app/routes/comments.py` | Comments on shared projects |
 | `app/security.py` | Password hashing, sessions, login limits |
 | `app/mail.py` | Sending email |
+| `app/reports.py` | Emails `MAIL_FROM` once about each new problem, in the app or on the server |
 | `app/models.py` | Database tables |
 | `app/storage.py` | Where image bytes are kept: a folder here, S3-compatible storage online |
 | `app/config.py` | Settings, read from `.env` |

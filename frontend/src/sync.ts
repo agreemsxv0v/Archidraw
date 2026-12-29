@@ -3,8 +3,8 @@
 import { useSyncExternalStore } from 'react'
 import type { BinaryFileData, BinaryFiles } from '@excalidraw/excalidraw/types'
 import { api, ApiError, Unreachable, type RemoteProject, type User } from './api'
-import { dbPromise, fileIdsIn, filesOf, loadPage, localChanges, projectLock, type PageContent, type Project, type SyncEntry } from './db'
-import { cloudName, cloudPages, matches, planMerge, sameDrawing } from './merge'
+import { dbPromise, dropUnusedFiles, fileIdsIn, filesOf, keepVersion, loadPage, localChanges, projectLock, type PageContent, type Project, type SyncEntry, wipePages } from './db'
+import { cloudFolder, cloudName, cloudPages, matches, planMerge, sameDrawing } from './merge'
 
 export type SyncState = {
   user: User | null
@@ -12,6 +12,8 @@ export type SyncState = {
   message?: string
   /** Open projects that also changed elsewhere. They are combined once closed. */
   waiting: string[]
+  /** How many comments each project has. */
+  comments: Record<string, number>
   /** Goes up after every sync, when stored projects may have changed. */
   runs: number
 }
@@ -28,7 +30,7 @@ function rememberedUser(): User | null {
   }
 }
 
-let state: SyncState = { user: rememberedUser(), phase: 'idle', waiting: [], runs: 0 }
+let state: SyncState = { user: rememberedUser(), phase: 'idle', waiting: [], comments: {}, runs: 0 }
 const listeners = new Set<() => void>()
 const subscribe = (listener: () => void) => {
   listeners.add(listener)
@@ -112,7 +114,7 @@ async function uploadFiles(projectId: string, files: BinaryFileData[]) {
 
 async function pushDetails(project: Project, entry: SyncEntry) {
   const token = entry.metaDirty
-  const details = { name: cloudName(project.name), pages: cloudPages(project.pages) }
+  const details = { name: cloudName(project.name), folder: cloudFolder(project.folder), pages: cloudPages(project.pages) }
   let saved: RemoteProject
   try {
     saved = await api.saveProject(project.id, { base_version: entry.version, ...details })
@@ -122,7 +124,7 @@ async function pushDetails(project: Project, entry: SyncEntry) {
     const remote = await api.getProject(project.id).catch((e) => {
       throw isStatus(e, 404) ? new Conflict() : e
     })
-    if (remote.name !== details.name || JSON.stringify(cloudPages(remote.pages)) !== JSON.stringify(details.pages)) throw new Conflict()
+    if (remote.name !== details.name || (remote.folder ?? '') !== details.folder || JSON.stringify(cloudPages(remote.pages)) !== JSON.stringify(details.pages)) throw new Conflict()
     saved = remote
   }
   await changeEntry(project.id, (now) => {
@@ -225,7 +227,7 @@ async function receive(id: string, userId: string, project: Project | undefined,
   }
 
   return whileClosed(id, async () => {
-    const tx = (await dbPromise).transaction(['projects', 'scenes', 'files', 'thumbs', 'sync'], 'readwrite')
+    const tx = (await dbPromise).transaction(['projects', 'scenes', 'files', 'thumbs', 'sync', 'versions'], 'readwrite')
     const [projects, scenes, files, thumbs, sync] = [
       tx.objectStore('projects'), tx.objectStore('scenes'), tx.objectStore('files'), tx.objectStore('thumbs'), tx.objectStore('sync'),
     ]
@@ -260,12 +262,13 @@ async function receive(id: string, userId: string, project: Project | undefined,
         if (thumb) thumbs.put(thumb, copyId)
         for (const file of await files.getAll(filesOf(meta.id))) files.put(file, [copyId, file.id])
       }
-      scenes.put({ elements: page.elements, view: page.view }, meta.id)
-      files.delete(filesOf(meta.id))
+      if (project) await keepVersion(tx, project, meta.id)
+      scenes.put({ elements: page.elements, view: page.view, savedAt: Date.parse(remote.updated_at) }, meta.id)
       for (const file of Object.values(page.files)) {
         files.put(file, [meta.id, file.id])
         uploaded.add(file.id)
       }
+      await dropUnusedFiles(tx, meta.id)
       for (const missing of page.missing) uploaded.delete(missing)
       if (page.thumb) thumbs.put(page.thumb, meta.id)
       else thumbs.delete(meta.id)
@@ -274,22 +277,26 @@ async function receive(id: string, userId: string, project: Project | undefined,
     const kept = new Set(pages.map((p) => p.id))
     for (const { id: gone } of project?.pages ?? []) {
       if (kept.has(gone)) continue
+      if (project) await keepVersion(tx, project, gone)
       scenes.delete(gone)
       thumbs.delete(gone)
-      files.delete(filesOf(gone))
+      await dropUnusedFiles(tx, gone)
     }
 
     const changed =
-      cloudName(plan.name) !== remote.name || JSON.stringify(cloudPages(pages)) !== JSON.stringify(cloudPages(remote.pages))
+      cloudName(plan.name) !== remote.name ||
+      cloudFolder(plan.folder) !== (remote.folder ?? cloudFolder(plan.folder)) ||
+      JSON.stringify(cloudPages(pages)) !== JSON.stringify(cloudPages(remote.pages))
     projects.put({
       id,
       name: plan.name,
+      folder: plan.folder,
       createdAt: project?.createdAt ?? Date.parse(remote.created_at),
       updatedAt: Math.max(Date.parse(remote.updated_at), changed || Object.keys(dirtyPages).length ? (project?.updatedAt ?? 0) : 0),
       pages,
     })
     sync.put({
-      id, userId, version: remote.version, base: { name: remote.name, pages: cloudPages(remote.pages) },
+      id, userId, version: remote.version, base: { name: remote.name, folder: remote.folder, pages: cloudPages(remote.pages) },
       pageVersions, dirtyPages, files: [...uploaded],
       ...(changed && { metaDirty: crypto.randomUUID() }),
     })
@@ -301,16 +308,12 @@ async function receive(id: string, userId: string, project: Project | undefined,
 /** Removes a project that was deleted elsewhere. */
 const removeHere = (id: string, project: Project, entry: SyncEntry) =>
   whileClosed(id, async () => {
-    const tx = (await dbPromise).transaction(['projects', 'scenes', 'files', 'thumbs', 'sync'], 'readwrite')
+    const tx = (await dbPromise).transaction(['projects', 'scenes', 'files', 'thumbs', 'sync', 'versions'], 'readwrite')
     const unchanged =
       JSON.stringify(await tx.objectStore('projects').get(id)) === JSON.stringify(project) &&
       JSON.stringify(await tx.objectStore('sync').get(id)) === JSON.stringify(entry)
     if (unchanged) {
-      for (const page of project.pages) {
-        tx.objectStore('scenes').delete(page.id)
-        tx.objectStore('thumbs').delete(page.id)
-        tx.objectStore('files').delete(filesOf(page.id))
-      }
+      await wipePages(tx, project)
       tx.objectStore('projects').delete(id)
       tx.objectStore('sync').delete(id)
     }
@@ -430,6 +433,7 @@ async function run() {
       checkpoint()
       update({ user })
       const remotes = new Map((await api.listProjects()).map((p) => [p.id, p]))
+      update({ comments: Object.fromEntries([...remotes.values()].map((p) => [p.id, p.comments ?? 0])) })
       const db = await dbPromise
       const ids = new Set([...(await db.getAllKeys('projects')), ...(await db.getAllKeys('sync')), ...remotes.keys()])
       const waiting: string[] = []
@@ -470,7 +474,7 @@ async function changeUser(change: () => Promise<User | null>) {
   try {
     await syncLock({}, async () => {
       const user = await change()
-      update({ user, phase: 'idle', message: undefined, waiting: [] })
+      update({ user, phase: 'idle', message: undefined, waiting: [], comments: {} })
     })
   } finally {
     stopping--

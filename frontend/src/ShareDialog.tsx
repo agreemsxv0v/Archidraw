@@ -10,6 +10,7 @@ export default function ShareDialog({ projectId, onClose }: { projectId: string;
   const { user } = useSync()
   // Undefined until the server has answered.
   const [shareId, setShareId] = useState<string | null>()
+  const [comments, setComments] = useState(true)
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
   const [error, setError] = useState<string>()
@@ -19,7 +20,11 @@ export default function ShareDialog({ projectId, onClose }: { projectId: string;
     if (!loggedIn) return
     let current = true
     onceInCloud(() => api.getShare(projectId)).then(
-      (share) => current && setShareId(share.share_id),
+      (share) => {
+        if (!current) return
+        setShareId(share.share_id)
+        if (share.share_id) setComments(!!share.comments)
+      },
       (e) => current && setError(messageOf(e)),
     )
     return () => {
@@ -41,10 +46,24 @@ export default function ShareDialog({ projectId, onClose }: { projectId: string;
 
   const create = () =>
     change(async () => {
-      const { share_id } = await onceInCloud(() => api.share(projectId))
+      const { share_id } = await onceInCloud(() => api.share(projectId, comments))
       requestSync()
       return share_id
     })
+
+  const allowComments = (allow: boolean) => {
+    setComments(allow)
+    if (!shareId) return
+    void change(() =>
+      api.share(projectId, allow).then(
+        (share) => share.share_id,
+        (e) => {
+          setComments(!allow)
+          throw e
+        },
+      ),
+    )
+  }
 
   const stop = () => {
     if (!confirm('Stop sharing? The link will stop working for everyone who has it.')) return
@@ -60,6 +79,13 @@ export default function ShareDialog({ projectId, onClose }: { projectId: string;
     }
   }
 
+  const commentsChoice = (
+    <label className="choice">
+      <input type="checkbox" checked={comments} disabled={busy} onChange={(e) => allowComments(e.target.checked)} />
+      Let people with the link comment
+    </label>
+  )
+
   return (
     <Dialog title="Share" onClose={onClose}>
       {!user && <p>Log in from the home page first. Shared projects are shown from your account.</p>}
@@ -71,6 +97,7 @@ export default function ShareDialog({ projectId, onClose }: { projectId: string;
       {shareId === null && (
         <>
           <p>Anyone with the link can see every page of this project, without an account. They can't change it, but they can save a copy.</p>
+          {commentsChoice}
           <button type="button" className="button primary" disabled={busy} onClick={create}>
             {busy ? 'Creating…' : 'Create link'}
           </button>
@@ -80,6 +107,7 @@ export default function ShareDialog({ projectId, onClose }: { projectId: string;
         <>
           <p>Anyone with this link can look at this project. Your changes appear there after they sync, when the page is opened again.</p>
           <input readOnly aria-label="Link" value={linkTo(shareId)} onFocus={(e) => e.target.select()} />
+          {commentsChoice}
           <button type="button" className="button primary" aria-live="polite" onClick={copy}>
             {copied ? 'Copied' : 'Copy link'}
           </button>

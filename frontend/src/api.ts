@@ -6,15 +6,19 @@ export type RemotePage = PageMeta & { version: number }
 export type RemoteProject = {
   id: string
   name: string
+  folder?: string
   version: number
   created_at: string
   updated_at: string
   pages: RemotePage[]
+  /** How many there are. Missing while the server is older than this app. */
+  comments?: number
 }
 export type RemoteScene = { version: number; scene: { elements: PageContent['elements']; view: View | null } }
 
-export type Share = { share_id: string | null }
-export type SharedProject = { name: string; pages: RemotePage[] }
+export type Share = { share_id: string | null; comments?: boolean }
+export type SharedProject = { name: string; pages: RemotePage[]; comments?: boolean }
+export type Comment = { id: string; page_id: string; name: string; text: string; by_owner: boolean; created_at: string }
 
 /** The server answered, and the answer was no. */
 export class ApiError extends Error {
@@ -89,7 +93,7 @@ export const api = {
 
   listProjects: () => json<RemoteProject[]>('GET', '/projects'),
   getProject: (id: string) => json<RemoteProject>('GET', `/projects/${id}`),
-  saveProject: (id: string, body: { base_version: number; name: string; pages: PageMeta[] }) =>
+  saveProject: (id: string, body: { base_version: number; name: string; folder: string; pages: PageMeta[] }) =>
     json<RemoteProject>('PUT', `/projects/${id}`, body),
   deleteProject: (id: string) => request('DELETE', `/projects/${id}`),
 
@@ -105,11 +109,18 @@ export const api = {
 
   /** The id in a project's view-only link, or null if it isn't shared. */
   getShare: (projectId: string) => json<Share>('GET', `/projects/${projectId}/share`),
-  share: (projectId: string) => json<Share>('PUT', `/projects/${projectId}/share`),
+  share: (projectId: string, comments: boolean) => json<Share>('PUT', `/projects/${projectId}/share`, { comments }),
   unshare: (projectId: string) => request('DELETE', `/projects/${projectId}/share`),
+
+  getComments: (projectId: string) => json<Comment[]>('GET', `/projects/${projectId}/comments`),
+  addComment: (projectId: string, page_id: string, text: string) => json<Comment>('POST', `/projects/${projectId}/comments`, { page_id, text }),
+  deleteComment: (projectId: string, id: string) => request('DELETE', `/projects/${projectId}/comments/${id}`),
 
   // For anyone with the link.
   getShared: (shareId: string) => json<SharedProject>('GET', `/shared/${shareId}`),
   getSharedPage: (shareId: string, pageId: string) => json<RemoteScene>('GET', `/shared/${shareId}/pages/${pageId}`),
   getSharedFile: (shareId: string, id: string) => image(`/shared/${shareId}/files/${id}`, id),
+  getSharedComments: (shareId: string) => json<Comment[]>('GET', `/shared/${shareId}/comments`),
+  addSharedComment: (shareId: string, page_id: string, name: string, text: string) =>
+    json<Comment>('POST', `/shared/${shareId}/comments`, { page_id, name, text }),
 }

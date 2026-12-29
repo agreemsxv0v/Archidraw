@@ -12,14 +12,14 @@ def test_anyone_with_the_link_can_look(ann, browser, project):  # noqa: F811
     url, page = project
     assert upload(ann, url, "pic").status_code == 204
     ann.put(page, json={"base_version": 0, "elements": [image("pic")]})
-    assert ann.get(f"{url}/share").json() == {"share_id": None}
+    assert ann.get(f"{url}/share").json() == {"share_id": None, "comments": False}
 
     link = f"/api/shared/{share(ann, url)}"
     visitor = browser()
     seen = visitor.get(link)
     assert seen.status_code == 200
     # Nothing about the owner, and no id that leads to the project itself.
-    assert set(seen.json()) == {"name", "pages"}
+    assert set(seen.json()) == {"name", "pages", "comments"}
     page_id = seen.json()["pages"][0]["id"]
     assert visitor.get(f"{link}/pages/{page_id}").json()["scene"]["elements"][0]["fileId"] == "pic"
     picture = visitor.get(f"{link}/files/pic")

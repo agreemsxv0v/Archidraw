@@ -1,105 +1,7 @@
-// Ready-made pages. Positions are box centres; arrows find the box edges themselves.
-import { createElement } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
-import { convertToExcalidrawElements, FONT_FAMILY } from '@excalidraw/excalidraw'
-import type { ExcalidrawElementSkeleton } from '@excalidraw/excalidraw/data/transform'
-import type { Arrowhead } from '@excalidraw/excalidraw/element/types'
+// Ready-made pages.
 import type { NewPage } from './db'
-import Glyph from './Glyph'
-import { COMPONENTS } from './icons'
-import { loadLabelFont, makeThumb, NODE, nodeSkeleton, svgDataUrl, toFile } from './scene'
-
-const INK = '#1b2333'
-const BLUE = '#1f4fd8'
-const GREEN = '#0b7a5b'
-const ORANGE = '#c2540a'
-
-type Box = { x: number; y: number; w: number; h: number }
-type ArrowOptions = { label?: string; both?: boolean; dashed?: boolean; heads?: [Arrowhead | null, Arrowhead | null] }
-
-class Sheet {
-  private skeletons: ExcalidrawElementSkeleton[] = []
-  private files: NewPage['files'] = {}
-  private boxes: Record<string, Box> = {}
-
-  /** An icon box. `icon` is a label from the icon list. */
-  node(id: string, icon: string, x: number, y: number, label = icon) {
-    const component = COMPONENTS.flatMap((g) => g.items).find((c) => c.label === icon)
-    if (!component) throw new Error(`Template uses an unknown icon: ${icon}`)
-    const svg = renderToStaticMarkup(createElement(Glyph, component)).replace(/(width|height)="22"/g, '$1="96"')
-    const file = toFile(svgDataUrl(svg), 'image/svg+xml')
-    this.files[file.id] = file
-    this.boxes[id] = { x, y, w: NODE.width, h: NODE.height }
-    this.skeletons.push(...nodeSkeleton({ id, label, color: component.color, file, cx: x, cy: y }))
-    return this
-  }
-
-  shape(id: string, type: 'rectangle' | 'ellipse' | 'diamond', x: number, y: number, w: number, h: number, text: string, color = BLUE, fill = '#ffffff') {
-    this.boxes[id] = { x, y, w, h }
-    this.skeletons.push({
-      type, id, x: x - w / 2, y: y - h / 2, width: w, height: h,
-      strokeColor: color, backgroundColor: fill, fillStyle: 'solid', strokeWidth: 2, roughness: 0,
-      roundness: type === 'rectangle' ? { type: 3 } : null,
-      ...(text && { label: { text, fontSize: 16, fontFamily: FONT_FAMILY.Nunito, strokeColor: INK } }),
-    })
-    return this
-  }
-
-  text(x: number, y: number, text: string, fontSize = 16, color = INK) {
-    this.skeletons.push({ type: 'text', x, y, text, fontSize, fontFamily: FONT_FAMILY.Nunito, strokeColor: color })
-    return this
-  }
-
-  /** A database table: a title bar above its columns. */
-  table(id: string, x: number, y: number, title: string, columns: string[]) {
-    const w = 220
-    const h = 44 + columns.length * 24 + 16
-    const groupIds = [id]
-    const top = y - h / 2
-    this.boxes[id] = { x, y, w, h }
-    const line = { strokeColor: GREEN, fillStyle: 'solid' as const, strokeWidth: 2, roughness: 0, groupIds }
-    this.skeletons.push(
-      { type: 'rectangle', id, x: x - w / 2, y: top, width: w, height: h, backgroundColor: '#ffffff', ...line },
-      {
-        type: 'rectangle', x: x - w / 2, y: top, width: w, height: 40, backgroundColor: '#d9f0e8', ...line,
-        label: { text: title, fontSize: 18, fontFamily: FONT_FAMILY.Nunito, strokeColor: INK, groupIds },
-      },
-      ...columns.map((text, i) => ({
-        type: 'text' as const, x: x - w / 2 + 14, y: top + 52 + i * 24, text, fontSize: 16,
-        fontFamily: FONT_FAMILY.Nunito, strokeColor: INK, groupIds,
-      })),
-    )
-    return this
-  }
-
-  arrow(from: string, to: string, { label, both, dashed, heads }: ArrowOptions = {}) {
-    const a = this.boxes[from]
-    const b = this.boxes[to]
-    const dx = b.x - a.x
-    const dy = b.y - a.y
-    // Leave through the side that faces the other box.
-    const sideways = Math.abs(dx) - (a.w + b.w) / 2 >= Math.abs(dy) - (a.h + b.h) / 2
-    const gap = 6
-    const start = sideways ? [a.x + Math.sign(dx) * (a.w / 2 + gap), a.y] : [a.x, a.y + Math.sign(dy) * (a.h / 2 + gap)]
-    const end = sideways ? [b.x - Math.sign(dx) * (b.w / 2 + gap), b.y] : [b.x, b.y - Math.sign(dy) * (b.h / 2 + gap)]
-    const width = end[0] - start[0]
-    const height = end[1] - start[1]
-    this.skeletons.push({
-      type: 'arrow', x: start[0], y: start[1], width, height,
-      points: [[0, 0], [width, height]] as never,
-      start: { id: from }, end: { id: to },
-      startArrowhead: heads ? heads[0] : both ? 'arrow' : null,
-      endArrowhead: heads ? heads[1] : 'arrow',
-      strokeColor: '#46536b', strokeWidth: 2, roughness: 0, strokeStyle: dashed ? 'dashed' : 'solid',
-      ...(label && { label: { text: label, fontSize: 14, fontFamily: FONT_FAMILY.Nunito, strokeColor: INK } }),
-    })
-    return this
-  }
-
-  page(name: string): NewPage {
-    return { name, elements: convertToExcalidrawElements(this.skeletons), files: this.files }
-  }
-}
+import { loadLabelFont, makeThumb } from './scene'
+import { BLUE, GREEN, ORANGE, Sheet } from './sheet'
 
 const TEMPLATES: { name: string; about: string; draw: (sheet: Sheet) => Sheet }[] = [
   {
@@ -136,6 +38,68 @@ const TEMPLATES: { name: string; about: string; draw: (sheet: Sheet) => Sheet }[
         .node('dw', 'Data warehouse', 810, 0).node('bi', 'Metrics', 1080, -100, 'Dashboards').node('ml', 'AI model', 1080, 100)
         .arrow('web', 'stream').arrow('app', 'stream').arrow('stream', 'work').arrow('work', 'lake', { dashed: true })
         .arrow('work', 'dw').arrow('dw', 'bi').arrow('dw', 'ml'),
+  },
+  {
+    name: 'AWS web app',
+    about: 'Load balanced servers with a database',
+    draw: (s) =>
+      s.node('users', 'Users', 0, 0).node('dns', 'Route 53', 0, -200).node('cdn', 'CloudFront', 270, 0).node('s3', 'S3', 270, -200, 'S3 website files')
+        .node('lb', 'ELB', 540, 0, 'Load balancer').node('login', 'Cognito', 540, 200)
+        .node('ec1', 'EC2', 810, -90, 'EC2 server 1').node('ec2', 'EC2', 810, 90, 'EC2 server 2')
+        .node('cache', 'ElastiCache', 1080, -200).node('db', 'RDS', 1080, 0).node('logs', 'CloudWatch', 1080, 200)
+        .arrow('users', 'dns', { dashed: true }).arrow('users', 'cdn').arrow('cdn', 's3').arrow('cdn', 'lb').arrow('lb', 'login', { dashed: true })
+        .arrow('lb', 'ec1').arrow('lb', 'ec2').arrow('ec1', 'cache').arrow('ec1', 'db').arrow('ec2', 'db').arrow('ec2', 'logs', { dashed: true }),
+  },
+  {
+    name: 'AWS serverless',
+    about: 'Functions, a queue and no servers',
+    draw: (s) =>
+      s.node('app', 'Web app', 0, 0).node('login', 'Cognito', 0, 200).node('api', 'Amazon API Gateway', 270, 0, 'API Gateway')
+        .node('fn', 'Lambda', 540, 0, 'Lambda: orders').node('db', 'DynamoDB', 810, -100).node('queue', 'SQS', 810, 100)
+        .node('work', 'Lambda', 1080, 100, 'Lambda: worker').node('mail', 'SES', 1350, 0, 'SES email').node('files', 'S3', 1350, 200, 'S3 receipts')
+        .arrow('app', 'login', { dashed: true }).arrow('app', 'api').arrow('api', 'fn').arrow('fn', 'db').arrow('fn', 'queue')
+        .arrow('queue', 'work').arrow('work', 'mail').arrow('work', 'files'),
+  },
+  {
+    name: 'Azure web app',
+    about: 'App Service, SQL and Service Bus',
+    draw: (s) =>
+      s.node('users', 'Users', 0, 0).node('door', 'Azure Front Door', 270, 0, 'Front Door').node('id', 'Entra ID', 270, 200)
+        .node('app', 'Azure App Service', 540, 0, 'App Service').node('vault', 'Key Vault', 540, 200)
+        .node('sql', 'Azure SQL', 810, -200).node('blob', 'Blob Storage', 810, 0).node('bus', 'Azure Service Bus', 810, 200, 'Service Bus')
+        .node('fn', 'Azure Functions', 1080, 200, 'Functions').node('mon', 'Azure Monitor', 1080, 0, 'Monitor')
+        .arrow('users', 'door').arrow('users', 'id', { dashed: true }).arrow('door', 'app').arrow('app', 'vault', { dashed: true })
+        .arrow('app', 'sql').arrow('app', 'blob').arrow('app', 'bus').arrow('bus', 'fn').arrow('fn', 'mon', { dashed: true }),
+  },
+  {
+    name: 'Google Cloud app',
+    about: 'Cloud Run with analytics',
+    draw: (s) =>
+      s.node('users', 'Users', 0, 0).node('lb', 'Cloud Load Balancing', 270, 0, 'Load balancer').node('run', 'Cloud Run', 540, 0)
+        .node('sql', 'Cloud SQL', 810, -200).node('files', 'Cloud Storage', 810, 0).node('bus', 'Pub/Sub', 810, 200)
+        .node('flow', 'Dataflow', 1080, 200).node('bq', 'BigQuery', 1350, 200).node('ai', 'Vertex AI', 1350, 0)
+        .arrow('users', 'lb').arrow('lb', 'run').arrow('run', 'sql').arrow('run', 'files').arrow('run', 'bus')
+        .arrow('bus', 'flow').arrow('flow', 'bq').arrow('bq', 'ai'),
+  },
+  {
+    name: 'AI assistant',
+    about: 'Answers questions from your documents',
+    draw: (s) =>
+      s.node('user', 'User', 0, 0).node('chat', 'Chat', 270, 0, 'Chat app').node('api', 'Server', 540, 0, 'API server')
+        .node('model', 'AI model', 810, -100).node('search', 'Search index', 810, 100, 'Vector search')
+        .node('docs', 'Document', 270, 260, 'Documents').node('split', 'Worker', 540, 260, 'Split and embed').node('log', 'Database', 540, -200, 'Chat history')
+        .arrow('user', 'chat', { both: true }).arrow('chat', 'api', { both: true }).arrow('api', 'log').arrow('api', 'search', { label: 'finds' })
+        .arrow('api', 'model', { label: 'asks' }).arrow('docs', 'split').arrow('split', 'search'),
+  },
+  {
+    name: 'CI/CD pipeline',
+    about: 'From a code change to production',
+    draw: (s) =>
+      s.node('dev', 'User', 0, 0, 'Developer').node('git', 'GitHub', 270, 0).node('ci', 'GitHub Actions', 540, 0, 'Build and test')
+        .node('image', 'Docker', 810, 0, 'Container image').node('stage', 'Kubernetes', 1080, 0, 'Staging').node('prod', 'Kubernetes', 1350, 0, 'Production')
+        .node('chat', 'Notification', 540, 200, 'Tell the team').node('watch', 'Metrics', 1350, 200, 'Monitoring')
+        .arrow('dev', 'git', { label: 'push' }).arrow('git', 'ci').arrow('ci', 'image').arrow('ci', 'chat', { dashed: true })
+        .arrow('image', 'stage').arrow('stage', 'prod', { label: 'approve' }).arrow('prod', 'watch'),
   },
   {
     name: 'Flowchart',

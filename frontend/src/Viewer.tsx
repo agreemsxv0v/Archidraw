@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, CopyPlus, Moon, Sun } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ArrowLeft, CopyPlus, MessageSquare, Moon, Sun } from 'lucide-react'
 import { Excalidraw, restoreElements } from '@excalidraw/excalidraw'
 import '@excalidraw/excalidraw/index.css'
 import type { BinaryFiles, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types'
 import { api, ApiError, type SharedProject } from './api'
 import type { Theme } from './App'
+import CommentsPanel from './CommentsPanel'
 import { createProject, fileIdsIn, type NewPage, type PageContent } from './db'
 import { makeThumb } from './scene'
+import { useSync } from './sync'
 import { messageOf } from './ui'
 
 async function fetchPage(shareId: string, pageId: string): Promise<PageContent> {
@@ -37,6 +39,8 @@ export default function Viewer({ shareId, onExit, onOpen, theme, onToggleTheme }
   const [project, setProject] = useState<SharedProject>()
   const [pageId, setPageId] = useState<string>()
   const [shown, setShown] = useState<{ id: string; content: PageContent }>()
+  const [talking, setTalking] = useState(false)
+  const { user } = useSync()
   const [copying, setCopying] = useState(false)
   const [error, setError] = useState<string>()
 
@@ -67,6 +71,8 @@ export default function Viewer({ shareId, onExit, onOpen, theme, onToggleTheme }
     }
   }, [shareId, pageId])
 
+  const loadComments = useCallback(() => api.getSharedComments(shareId), [shareId])
+
   const copy = async () => {
     setCopying(true)
     setError(undefined)
@@ -95,6 +101,11 @@ export default function Viewer({ shareId, onExit, onOpen, theme, onToggleTheme }
           <button type="button" className="icon-button" onClick={onToggleTheme} aria-label={theme === 'dark' ? 'Use light theme' : 'Use dark theme'}>
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
           </button>
+          {project?.comments && (
+            <button type="button" className="button" aria-label="Comments" title="Comments" aria-pressed={talking} onClick={() => setTalking(!talking)}>
+              <MessageSquare size={16} /> <span>Comments</span>
+            </button>
+          )}
           {project && (
             <button type="button" className="button" aria-label="Save a copy" title="Save a copy to your own projects" disabled={copying} onClick={copy}>
               <CopyPlus size={16} /> <span>{copying ? 'Copying…' : 'Save a copy'}</span>
@@ -136,6 +147,18 @@ export default function Viewer({ shareId, onExit, onOpen, theme, onToggleTheme }
             )
           )}
         </main>
+        {talking && project && pageId && (
+          <aside aria-label="Comments">
+            <CommentsPanel
+              pages={project.pages}
+              pageId={pageId}
+              load={loadComments}
+              send={(text, name) => api.addSharedComment(shareId, pageId, name, text)}
+              visitorName={user?.name ?? ''}
+              onSelectPage={setPageId}
+            />
+          </aside>
+        )}
       </div>
     </div>
   )

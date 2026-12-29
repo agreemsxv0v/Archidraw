@@ -1,15 +1,16 @@
 import { useState } from 'react'
-import { LayoutTemplate, MoreHorizontal, Plus } from 'lucide-react'
+import { LayoutTemplate, MoreHorizontal, Plus, TextCursorInput } from 'lucide-react'
 import type { PageMeta } from './db'
 import { Menu, NameInput } from './ui'
 
-export default function PagesPanel({ pages, activeId, thumbs, onSelect, onAdd, onAddTemplate, onRename, onDuplicate, onMove, onDelete }: {
+export default function PagesPanel({ pages, activeId, thumbs, onSelect, onAdd, onAddTemplate, onText, onRename, onDuplicate, onMove, onDelete }: {
   pages: PageMeta[]
   activeId: string
   thumbs: Record<string, string | undefined>
   onSelect: (id: string) => void
   onAdd: () => void
   onAddTemplate: () => void
+  onText: () => void
   onRename: (id: string, name: string) => void
   onDuplicate: (id: string) => void
   onMove: (id: string, to: number) => void
@@ -26,6 +27,9 @@ export default function PagesPanel({ pages, activeId, thumbs, onSelect, onAdd, o
       </button>
       <button type="button" className="button wide" onClick={onAddTemplate}>
         <LayoutTemplate size={16} /> Add from template
+      </button>
+      <button type="button" className="button wide" onClick={onText}>
+        <TextCursorInput size={16} /> Create from text
       </button>
       <ol className="pages">
         {pages.map((page, i) => (

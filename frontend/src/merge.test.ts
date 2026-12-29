@@ -44,6 +44,16 @@ test('names', () => {
   expect(plan(here('a'), agreed('a'), cloud('a', 2, '', 'Theirs'))[2]).toBe('Theirs')
   expect(plan(here('a', 'Mine'), agreed('a'), cloud('a', 2, '', 'Theirs'))[2]).toBe('Mine')
 })
+test('folders', () => {
+  const folder = (mine: string, base: string, there?: string) =>
+    planMerge({ ...here('a'), folder: mine }, { ...agreed('a'), base: { name: 'P', folder: base, pages: pages('a') } }, { ...cloud('a', 2), folder: there }).folder
+  expect(folder('Mine', '', '')).toBe('Mine')
+  expect(folder('', '', 'Theirs')).toBe('Theirs')
+  expect(folder('Mine', 'Old', 'Theirs')).toBe('Mine')
+  expect(folder('', 'Old', 'Old')).toBeUndefined()
+  expect(folder('Old', 'Old', '')).toBeUndefined()
+  expect(folder('Old', 'Old', undefined)).toBe('Old')
+})
 test('names the server would refuse are tidied', () => {
   expect(cloudName(' \0 ')).toBe('Untitled')
   expect([...cloudName('🎨'.repeat(200))]).toHaveLength(120)

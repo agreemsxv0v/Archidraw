@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type DragEvent, type Ref, type TouchEvent } from 'react'
 import {
-  CaptureUpdateAction, Excalidraw, MainMenu, useHandleLibrary, viewportCoordsToSceneCoords,
+  CaptureUpdateAction, Excalidraw, getCommonBounds, MainMenu, useHandleLibrary, viewportCoordsToSceneCoords,
 } from '@excalidraw/excalidraw'
 import '@excalidraw/excalidraw/index.css'
 import type { AppState, BinaryFiles, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types'
@@ -23,6 +23,8 @@ export type CanvasHandle = {
   discard: () => void
   insertIcon: (choice: IconChoice) => Promise<void>
   insertImages: (files: File[]) => Promise<void>
+  /** Adds a ready-made drawing beside what is already there. */
+  insertDrawing: (drawing: PageContent) => void
   drawFrame: () => void
 }
 
@@ -219,6 +221,23 @@ export default function Canvas({ ref, projectId, pageId, theme, onStatus, onThum
       if (!api) return
       const { x, y } = centre()
       insert(await placeImages(files, x, y))
+    },
+    insertDrawing: ({ elements, files }) => {
+      if (!api) return
+      const here = api.getSceneElements()
+      const [left, top, right, bottom] = getCommonBounds(elements)
+      let { x, y } = centre()
+      if (here.length) {
+        const taken = getCommonBounds(here)
+        x = taken[2] + 120 + (right - left) / 2
+        y = (taken[1] + taken[3]) / 2
+      }
+      const [dx, dy] = [x - (left + right) / 2, y - (top + bottom) / 2]
+      const moved = elements.map((el) => ({ ...el, x: el.x + dx, y: el.y + dy }))
+      insert({ elements: moved, files: Object.values(files), groupIds: [...new Set(moved.flatMap((el) => el.groupIds))] })
+      api.scrollToContent(moved, { fitToViewport: true, viewportZoomFactor: 0.8, animate: false })
+      // So undo works right away. Later, as the closing dialog hands the focus back to its button.
+      setTimeout(() => wrapper.current?.querySelector<HTMLElement>('.excalidraw-container')?.focus())
     },
     drawFrame: () => api?.setActiveTool({ type: 'frame' }),
   }))

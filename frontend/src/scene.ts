@@ -185,7 +185,8 @@ export function nodeSkeleton({ id, label, color, file, cx, cy, aspect = 1 }: {
       roundness: { type: 3 },
       label: {
         text: label,
-        fontSize: 16,
+        // Keeps long names below the icon.
+        fontSize: label.length > 30 ? 12 : 16,
         fontFamily: FONT_FAMILY.Nunito,
         verticalAlign: 'bottom',
         strokeColor: '#1b2333',
@@ -235,14 +236,14 @@ const exportState = (page: PageContent) => ({
   viewBackgroundColor: page.view?.viewBackgroundColor ?? '#ffffff',
 })
 
-export async function makeThumb(page: PageContent) {
+export async function makeThumb(page: PageContent, size = 320) {
   const elements = page.elements.filter((el) => !el.isDeleted)
   if (!elements.length) return undefined
   const canvas = await exportToCanvas({
     elements,
     files: page.files,
     appState: exportState(page),
-    maxWidthOrHeight: 320,
+    maxWidthOrHeight: size,
   })
   return canvas.toDataURL('image/jpeg', 0.8)
 }

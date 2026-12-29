@@ -1,13 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { FolderOpen, LayoutTemplate, Moon, MoreHorizontal, Plus, Sun } from 'lucide-react'
+import { Folder, FolderOpen, LayoutTemplate, Moon, MoreHorizontal, Plus, Search, Sun } from 'lucide-react'
 import AccountButton, { EmailNotices } from './Account'
 import type { Theme } from './App'
 import { createProject, deleteClosedProject, listProjects, loadThumbs, updateProject, type NewPage, type Project } from './db'
+import FolderDialog from './FolderDialog'
 import Hero from './Hero'
 import { prefersStill } from './motion'
+import { newComments } from './seen'
 import { requestSync, useSync } from './sync'
 import TemplateDialog from './TemplateDialog'
+import TextDialog from './TextDialog'
 import { Menu, messageOf, NameInput, pickFiles } from './ui'
+
+/** With fewer projects than this, all of them are in view anyway. */
+const MANY = 5
+const OPEN_FOLDER = 'archidraw-folder'
 
 const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -50,6 +57,11 @@ export default function Dashboard({ onOpen, theme, onToggleTheme }: { onOpen: (i
   const [thumbs, setThumbs] = useState<Record<string, string | undefined>>({})
   const [renaming, setRenaming] = useState<string>()
   const [choosing, setChoosing] = useState(false)
+  const [query, setQuery] = useState('')
+  const [wantedFolder, setFolder] = useState(() => sessionStorage.getItem(OPEN_FOLDER) ?? '')
+  // A project to move, or the open folder to rename.
+  const [filing, setFiling] = useState<Project | 'rename'>()
+  const [writing, setWriting] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
 
@@ -82,9 +94,27 @@ export default function Dashboard({ onOpen, theme, onToggleTheme }: { onOpen: (i
 
   useEffect(() => requestSync(), [])
 
+  const folders = [...new Set(projects?.flatMap((p) => p.folder || []))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }))
+  // It is gone once its last project leaves.
+  const folder = folders.includes(wantedFolder) ? wantedFolder : ''
+  const openFolder = (name: string) => {
+    sessionStorage.setItem(OPEN_FOLDER, name)
+    setFolder(name)
+  }
+  const needle = query.trim().toLowerCase()
+  const shown = projects?.filter(
+    (p) => (!folder || p.folder === folder) && [p.name, p.folder ?? '', ...p.pages.map((page) => page.name)].some((text) => text.toLowerCase().includes(needle)),
+  )
+
+  const move = (which: Project[], to: string) =>
+    attempt(async () => {
+      for (const { id } of which) await updateProject(id, (p) => ({ ...p, folder: to || undefined }))
+      await refresh()
+    })
+
   const create = (name = 'Untitled project', page: NewPage = { name: 'Page 1', elements: [], files: {} }) =>
     attempt(async () => {
-      const project = await createProject(name, [page])
+      const project = await createProject(name, [page], folder || undefined)
       // Asks the browser not to clear our data when the disk runs low.
       navigator.storage?.persist?.().catch(() => {})
       onOpen(project.id)
@@ -96,7 +126,7 @@ export default function Dashboard({ onOpen, theme, onToggleTheme }: { onOpen: (i
       if (!file) return
       const { readProjectFile } = await import('./scene')
       const { name, pages } = await readProjectFile(file)
-      onOpen((await createProject(name, pages)).id)
+      onOpen((await createProject(name, pages, folder || undefined)).id)
     })
 
   return (
@@ -126,9 +156,38 @@ export default function Dashboard({ onOpen, theme, onToggleTheme }: { onOpen: (i
         </div>
       </header>
 
+      {filing && (
+        <FolderDialog
+          title={filing === 'rename' ? 'Rename folder' : 'Move to a folder'}
+          action={filing === 'rename' ? 'Rename' : 'Move'}
+          value={filing === 'rename' ? folder : ''}
+          folders={filing === 'rename' ? [] : folders.filter((name) => name !== filing.folder)}
+          onClose={() => setFiling(undefined)}
+          onDone={(name) => {
+            setFiling(undefined)
+            if (filing !== 'rename') return void move([filing], name)
+            openFolder(name)
+            void move(projects!.filter((p) => p.folder === folder), name)
+          }}
+        />
+      )}
+      {writing && (
+        <TextDialog
+          action="Create project"
+          onClose={() => setWriting(false)}
+          onDone={(page) => {
+            setWriting(false)
+            create('Untitled project', page)
+          }}
+        />
+      )}
       {choosing && (
         <TemplateDialog
           onClose={() => setChoosing(false)}
+          onText={() => {
+            setChoosing(false)
+            setWriting(true)
+          }}
           onPick={(page) => {
             setChoosing(false)
             create(page.name, page)
@@ -169,11 +228,31 @@ export default function Dashboard({ onOpen, theme, onToggleTheme }: { onOpen: (i
         )}
         {!!projects?.length && (
           <>
-            <h2 className="list-title">
-              Your projects <span>{projects.length}</span>
-            </h2>
+            <div className="list-head">
+              <h2 className="list-title">
+                {folder || 'Your projects'} <span>{shown!.length}</span>
+              </h2>
+              {folder && <button type="button" className="link" onClick={() => setFiling('rename')}>Rename folder</button>}
+              {(projects.length >= MANY || query) && (
+                <label className="search">
+                  <Search size={15} aria-hidden="true" />
+                  <input type="search" placeholder="Search projects and pages" aria-label="Search projects" value={query} onChange={(e) => setQuery(e.target.value)} />
+                </label>
+              )}
+            </div>
+            {folders.length > 0 && (
+              <nav className="folders" aria-label="Folders">
+                {['', ...folders].map((name) => (
+                  <button key={name} type="button" aria-current={name === folder ? 'true' : undefined} onClick={() => openFolder(name)}>
+                    {name && <Folder size={15} aria-hidden="true" />} <span>{name || 'All projects'}</span>
+                  </button>
+                ))}
+              </nav>
+            )}
+            {!shown!.length && <p className="hint">No projects match "{query.trim()}"{folder && ` in ${folder}`}.</p>}
             <ul className="projects">
-              {projects.map((project, i) => {
+              {shown!.map((project, i) => {
+                const unread = newComments(project.id, sync.comments[project.id])
                 const thumb = project.pages[0] && thumbs[project.pages[0].id]
                 return (
                   <li key={project.id} style={{ animationDelay: `${Math.min(i, 12) * 45}ms` }}>
@@ -209,13 +288,17 @@ export default function Dashboard({ onOpen, theme, onToggleTheme }: { onOpen: (i
                         )}
                         <small title={`Edited ${when.format(project.updatedAt)}`}>
                           {project.pages.length} {project.pages.length === 1 ? 'page' : 'pages'}, edited {ago(project.updatedAt)}
+                          {!folder && project.folder && ` · ${project.folder}`}
                         </small>
+                        {unread > 0 && <span className="badge">{unread === 1 ? '1 new comment' : `${unread} new comments`}</span>}
                       </div>
                       <Menu
                         label={`Actions for ${project.name}`}
                         className="icon-button"
                         items={[
                           { label: 'Rename', run: () => setRenaming(project.id) },
+                          { label: 'Move to a folder', run: () => setFiling(project) },
+                          ...(project.folder ? [{ label: `Take out of ${project.folder}`, run: () => void move([project], '') }] : []),
                           {
                             label: 'Delete',
                             danger: true,

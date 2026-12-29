@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import type { Plugin } from 'vite'
 
 // What drawing needs. Other parts, such as PDF import, are kept once they have been used.
-const PARTS = ['src/main.tsx', 'index.html', 'src/Editor.tsx', 'src/scene.ts', 'src/templates.ts']
+const PARTS = ['src/main.tsx', 'index.html', 'src/Editor.tsx', 'src/scene.ts', 'src/templates.ts', 'src/diagram.ts']
 // Small helpers Excalidraw loads while drawing, opening files and exporting.
 const HELPERS = /^(file-open|file-save|directory-open|roundRect|image-blob-reduce|pica|subset-worker|subset-shared|percentages|en-)/
 const FONTS = ['Excalifont', 'Nunito', 'Assistant']

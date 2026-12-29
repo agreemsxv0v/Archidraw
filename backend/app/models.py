@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, MetaData, String, Text, func
+from sqlalchemy import BigInteger, DateTime, ForeignKey, MetaData, String, Text, false, func
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -56,11 +56,15 @@ class Project(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(120))
+    # Empty when it isn't in one.
+    folder: Mapped[str] = mapped_column(String(60), default="", server_default="")
     version: Mapped[int] = mapped_column(default=1)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now())
     # Anyone who has it can view the project. Kept readable, so its owner can copy the link again.
     share_id: Mapped[str | None] = mapped_column(String(64), unique=True)
+    # Whether people with the link can comment.
+    comments_on: Mapped[bool] = mapped_column(default=False, server_default=false())
     pages: Mapped[list[Page]] = relationship(
         order_by="Page.position", cascade="all, delete-orphan", passive_deletes=True
     )
@@ -90,3 +94,28 @@ class StoredFile(Base):
     mime_type: Mapped[str] = mapped_column(String(64))
     size: Mapped[int] = mapped_column(BigInteger)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class Comment(Base):
+    __tablename__ = "comments"
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    project_id: Mapped[UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    page_id: Mapped[UUID] = mapped_column(ForeignKey("pages.id", ondelete="CASCADE"), index=True)
+    # Whatever a visitor calls themselves. Only `by_owner` says who it really is.
+    name: Mapped[str] = mapped_column(String(60))
+    text: Mapped[str] = mapped_column(String(1000))
+    by_owner: Mapped[bool]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class ErrorReport(Base):
+    """Something that broke, in the app or here. Holds nothing about who it happened to."""
+
+    __tablename__ = "error_reports"
+    # Made from the message, so the same problem is one row.
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    message: Mapped[str] = mapped_column(String(500))
+    details: Mapped[str] = mapped_column(Text)
+    count: Mapped[int] = mapped_column(default=1)
+    first_seen: Mapped[datetime] = mapped_column(server_default=func.now())
+    last_seen: Mapped[datetime] = mapped_column(server_default=func.now())

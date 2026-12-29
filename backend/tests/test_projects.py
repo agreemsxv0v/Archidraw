@@ -216,3 +216,15 @@ def test_limits(ann, project, monkeypatch):
     assert ann.put(page_url, json=big).status_code == 413
     monkeypatch.setattr(settings, "max_page_bytes", 10)
     assert "too large" in ann.put(page_url, json=big).json()["detail"]
+
+
+def test_folders(ann):
+    url = f"/api/projects/{uuid4()}"
+    body = {"base_version": 0, "name": "Shop", "pages": [new_page()]}
+    assert ann.put(url, json=body).json()["folder"] == ""
+    assert ann.put(url, json=body | {"base_version": 1, "folder": " Work "}).json()["folder"] == "Work"
+    # An app from before folders existed doesn't send one.
+    assert ann.put(url, json=body | {"base_version": 2}).json()["folder"] == "Work"
+    assert ann.get("/api/projects").json()[0]["folder"] == "Work"
+    assert ann.put(url, json=body | {"base_version": 3, "folder": ""}).json()["folder"] == ""
+    assert ann.put(url, json=body | {"base_version": 4, "folder": "x" * 61}).status_code == 422

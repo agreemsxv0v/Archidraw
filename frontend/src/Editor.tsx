@@ -1,14 +1,20 @@
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
-import { ArrowLeft, Download, FileStack, ImagePlus, Moon, PanelLeft, Share2, Shapes, Sun } from 'lucide-react'
+import { ArrowLeft, Download, FileStack, History, ImagePlus, MessageSquare, Moon, PanelLeft, Share2, Shapes, Sun } from 'lucide-react'
+import { api, ApiError } from './api'
 import type { Theme } from './App'
 import Canvas, { type CanvasHandle, type SaveStatus } from './Canvas'
-import { addPages, deletePage, getProject, loadPage, loadThumbs, projectLock, updateProject, type NewPage, type Project } from './db'
+import { addPages, deletePage, getProject, loadPage, loadThumbs, projectLock, restoreVersion, saveThumb, updateProject, type NewPage, type Project, type Version } from './db'
 import { SyncStatus } from './Account'
+import CommentsPanel from './CommentsPanel'
+import HistoryPanel from './HistoryPanel'
 import IconsPanel from './IconsPanel'
 import PagesPanel from './PagesPanel'
 import ShareDialog from './ShareDialog'
 import TemplateDialog from './TemplateDialog'
-import { exportPdf, exportPng, exportProjectFile, exportSvg, filesToPages, type ReadPage } from './scene'
+import TextDialog from './TextDialog'
+import { exportPdf, exportPng, exportProjectFile, exportSvg, filesToPages, makeThumb, type ReadPage } from './scene'
+import { markSeen, newComments } from './seen'
+import { onceInCloud, useSync } from './sync'
 import { Menu, messageOf, NameInput, pickFiles } from './ui'
 
 const IMAGES = 'image/png,image/jpeg,image/svg+xml,image/webp,image/gif,image/bmp,image/avif'
@@ -17,6 +23,9 @@ export type EditorHandle = {
   /** Saves first. If that fails, asks whether to leave anyway. */
   canLeave: () => Promise<boolean>
 }
+
+type Panel = 'pages' | 'icons' | 'history' | 'comments'
+const PANEL_NAMES: Record<Panel, string> = { pages: 'Pages', icons: 'Icons', history: 'History', comments: 'Comments' }
 
 type Props = { ref: Ref<EditorHandle>; projectId: string; onExit: () => void; theme: Theme; onToggleTheme: () => void }
 
@@ -76,13 +85,17 @@ function Workspace({ ref, initialProject, onExit, theme, onToggleTheme }: Props 
   const [project, setProject] = useState(initialProject)
   const [activeId, setActiveId] = useState(initialProject.pages[0].id)
   const [thumbs, setThumbs] = useState<Record<string, string | undefined>>({})
-  const [panel, setPanel] = useState<'pages' | 'icons' | null>(() => (innerWidth < 760 || innerHeight < 500 ? null : 'pages'))
+  const [panel, setPanel] = useState<Panel | null>(() => (innerWidth < 760 || innerHeight < 500 ? null : 'pages'))
   const [status, setStatus] = useState<SaveStatus>({ state: 'saved' })
+  // Goes up when the open page has to be read again.
+  const [reload, setReload] = useState(0)
   const [renaming, setRenaming] = useState(false)
   const [choosing, setChoosing] = useState(false)
+  const [writing, setWriting] = useState(false)
   const [sharing, setSharing] = useState(false)
   const [progress, setProgress] = useState<string>()
   const [error, setError] = useState<string>()
+  const { user, comments: counts } = useSync()
   const canvas = useRef<CanvasHandle>(null)
   const active = project.pages.find((p) => p.id === activeId) ?? project.pages[0]
 
@@ -184,7 +197,7 @@ function Workspace({ ref, initialProject, onExit, theme, onToggleTheme }: Props 
 
   const removePage = (id: string) => {
     const index = project.pages.findIndex((p) => p.id === id)
-    if (!confirm(`Delete "${project.pages[index].name}"? This can't be undone.`)) return
+    if (!confirm(`Delete "${project.pages[index].name}"? You can bring it back from History for 30 days.`)) return
     attempt(async () => {
       const next = await deletePage(project.id, id)
       if (id === active.id) {
@@ -203,7 +216,30 @@ function Workspace({ ref, initialProject, onExit, theme, onToggleTheme }: Props 
       await insertPages(index + 1, [{ ...content, name: `${project.pages[index].name} copy`, thumb: thumbs[id] }])
     })
 
-  const togglePanel = (name: 'pages' | 'icons') => setPanel((p) => (p === name ? null : name))
+  const loadComments = useCallback(
+    () =>
+      api.getComments(project.id).catch((e) => {
+        // Not in the account yet, so nobody can have seen it.
+        if (e instanceof ApiError && e.status === 404) return []
+        throw e
+      }),
+    [project.id],
+  )
+  const onComments = useCallback((count: number) => markSeen(project.id, count), [project.id])
+  const unread = panel === 'comments' ? 0 : newComments(project.id, counts[project.id])
+
+  const restore = (version: Version) =>
+    afterSave(async () => {
+      const { project: next, pageId } = await restoreVersion(project.id, version)
+      const thumb = await makeThumb(await loadPage(pageId)).catch(() => version.thumb)
+      await saveThumb(pageId, thumb)
+      setThumbs((t) => ({ ...t, [pageId]: thumb }))
+      setProject(next)
+      setActiveId(pageId)
+      setReload((n) => n + 1)
+    })
+
+  const togglePanel = (name: Panel) => setPanel((p) => (p === name ? null : name))
   const pageFileName = `${project.name} - ${active.name}`
 
   return (
@@ -270,6 +306,16 @@ function Workspace({ ref, initialProject, onExit, theme, onToggleTheme }: Props 
       )}
 
       {sharing && <ShareDialog projectId={project.id} onClose={() => setSharing(false)} />}
+      {writing && (
+        <TextDialog
+          action="Add to this page"
+          onClose={() => setWriting(false)}
+          onDone={(page) => {
+            setWriting(false)
+            canvas.current?.insertDrawing(page)
+          }}
+        />
+      )}
       {choosing && (
         <TemplateDialog
           onClose={() => setChoosing(false)}
@@ -288,6 +334,13 @@ function Workspace({ ref, initialProject, onExit, theme, onToggleTheme }: Props 
           <button type="button" aria-pressed={panel === 'icons'} onClick={() => togglePanel('icons')}>
             <Shapes size={20} /> Icons
           </button>
+          <button type="button" aria-pressed={panel === 'history'} onClick={() => togglePanel('history')}>
+            <History size={20} /> History
+          </button>
+          <button type="button" aria-pressed={panel === 'comments'} aria-label={unread ? `Comments, ${unread} new` : 'Comments'} onClick={() => togglePanel('comments')}>
+            <MessageSquare size={20} /> Comments
+            {unread > 0 && <span className="dot" />}
+          </button>
           {panel && (
             <button type="button" className="collapse" onClick={() => setPanel(null)}>
               <PanelLeft size={20} /> Hide
@@ -295,8 +348,25 @@ function Workspace({ ref, initialProject, onExit, theme, onToggleTheme }: Props 
           )}
         </nav>
         {panel && (
-          <aside aria-label={panel === 'pages' ? 'Pages' : 'Icons'}>
-            {panel === 'pages' ? (
+          <aside aria-label={PANEL_NAMES[panel]}>
+            {panel === 'history' && <HistoryPanel project={project} pageId={active.id} onRestore={restore} />}
+            {panel === 'comments' &&
+              (user ? (
+                <CommentsPanel
+                  pages={project.pages}
+                  pageId={active.id}
+                  load={loadComments}
+                  send={(text) => onceInCloud(() => api.addComment(project.id, active.id, text))}
+                  remove={(id) => api.deleteComment(project.id, id)}
+                  onLoaded={onComments}
+                  onSelectPage={(id) => id !== active.id && project.pages.some((p) => p.id === id) && afterSave(() => setActiveId(id))}
+                />
+              ) : (
+                <div className="panel-body">
+                  <p className="hint">Log in from the home page, then use Share to let people comment on this project.</p>
+                </div>
+              ))}
+            {panel === 'pages' && (
               <PagesPanel
                 pages={project.pages}
                 activeId={active.id}
@@ -304,6 +374,7 @@ function Workspace({ ref, initialProject, onExit, theme, onToggleTheme }: Props 
                 onSelect={(id) => id !== active.id && afterSave(() => setActiveId(id))}
                 onAdd={() => afterSave(() => insertPages(afterActive(), [{ name: `Page ${project.pages.length + 1}`, elements: [], files: {} }]))}
                 onAddTemplate={() => setChoosing(true)}
+                onText={() => setWriting(true)}
                 onRename={(id, name) =>
                   attempt(async () =>
                     setProject(
@@ -318,13 +389,14 @@ function Workspace({ ref, initialProject, onExit, theme, onToggleTheme }: Props 
                 onMove={movePage}
                 onDelete={removePage}
               />
-            ) : (
+            )}
+            {panel === 'icons' && (
               <IconsPanel onInsert={(choice) => attempt(async () => canvas.current?.insertIcon(choice))} onDrawFrame={() => canvas.current?.drawFrame()} />
             )}
           </aside>
         )}
         <main>
-          <Canvas key={active.id} ref={canvas} projectId={project.id} pageId={active.id} theme={theme} onStatus={setStatus} onThumb={onThumb} />
+          <Canvas key={`${active.id} ${reload}`} ref={canvas} projectId={project.id} pageId={active.id} theme={theme} onStatus={setStatus} onThumb={onThumb} />
           {progress && <div className="progress" role="status">{progress}</div>}
         </main>
       </div>

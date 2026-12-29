@@ -18,8 +18,8 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..config import settings
 from ..db import Db
-from ..models import Page, Project, StoredFile, User
-from ..schemas import ProjectIn, ProjectOut, SceneIn, SceneSaved, SharedProjectOut, ShareOut
+from ..models import Comment, Page, Project, StoredFile, User
+from ..schemas import ProjectIn, ProjectOut, SceneIn, SceneSaved, SharedProjectOut, ShareIn, ShareOut
 from ..security import CurrentUser, current_user
 from ..storage import discard, storage
 
@@ -97,7 +97,15 @@ def list_projects(user: CurrentUser, db: Db) -> list[ProjectOut]:
         .order_by(Project.updated_at.desc())
         .options(selectinload(Project.pages))
     )
-    return [ProjectOut.model_validate(p) for p in projects]
+    counts = db.execute(
+        select(Comment.project_id, func.count())
+        .join(Project, Project.id == Comment.project_id)
+        .where(Project.user_id == user.id)
+        .group_by(Comment.project_id)
+    )
+    comments = {project_id: count for project_id, count in counts}
+    found = [ProjectOut.model_validate(p) for p in projects]
+    return [p.model_copy(update={"comments": comments.get(p.id, 0)}) for p in found]
 
 
 @router.get("/{project_id}")
@@ -127,6 +135,9 @@ def save_project(
         project.updated_at = datetime.now(UTC)
         existing = {page.id: page for page in project.pages}
 
+    if body.folder is not None:
+        project.folder = body.folder
+
     pages = []
     for position, wanted in enumerate(body.pages):
         page = existing.get(wanted.id) or Page(id=wanted.id)
@@ -155,16 +166,19 @@ def delete_project(project_id: UUID, user: CurrentUser, db: Db, after: Backgroun
 
 @router.get("/{project_id}/share")
 def get_share(project_id: UUID, user: CurrentUser, db: Db) -> ShareOut:
-    return ShareOut(share_id=own_project(db, user, project_id).share_id)
+    project = own_project(db, user, project_id)
+    return ShareOut(share_id=project.share_id, comments=project.comments_on)
 
 
 @router.put("/{project_id}/share")
-def share_project(project_id: UUID, user: CurrentUser, db: Db) -> ShareOut:
+def share_project(project_id: UUID, user: CurrentUser, db: Db, body: ShareIn | None = None) -> ShareOut:
     """Sharing again gives the same link."""
     project = own_project(db, user, project_id, lock=True)
     project.share_id = project.share_id or secrets.token_urlsafe(24)
+    if body and body.comments is not None:
+        project.comments_on = body.comments
     db.commit()
-    return ShareOut(share_id=project.share_id)
+    return ShareOut(share_id=project.share_id, comments=project.comments_on)
 
 
 @router.delete("/{project_id}/share", status_code=204)

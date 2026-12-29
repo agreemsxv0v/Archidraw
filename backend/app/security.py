@@ -79,6 +79,9 @@ email_address_limiter = Limiter(limit=3, minutes=60)
 email_ip_limiter = Limiter(limit=10, minutes=60)
 email_total_limiter = Limiter(limit=250, minutes=24 * 60)
 
+report_limiter = Limiter(limit=20, minutes=60)
+comment_limiter = Limiter(limit=20, minutes=60)
+
 
 def client_ip(request: Request) -> str:
     """Who is calling. The proxy says, and only it can, as it must also send the secret."""

@@ -5,6 +5,8 @@ import type { PageContent, PageMeta, Project, SyncEntry } from './db'
 /** Names as the server accepts them. */
 export const cloudName = (name: string) => [...name.replaceAll('\0', '').trim()].slice(0, 120).join('').trim() || 'Untitled'
 
+export const cloudFolder = (folder: string | undefined) => [...(folder ?? '').replaceAll('\0', '').trim()].slice(0, 60).join('').trim()
+
 export const cloudPages = (pages: PageMeta[]) => pages.map(({ id, name }) => ({ id, name: cloudName(name) }))
 
 /** Whether two versions of a page show the same thing. Where it is scrolled to doesn't count. */
@@ -17,6 +19,7 @@ export const matches = (entry: SyncEntry, remote: RemoteProject) =>
 
 export type Plan = {
   name: string
+  folder?: string
   pages: PageMeta[]
   /** Pages whose drawing has to come from the cloud. */
   fetch: string[]
@@ -64,5 +67,9 @@ export function planMerge(project: Project | undefined, entry: SyncEntry, remote
   }
   // Each side deleted what the other kept. A project needs a page, so bring them back.
   if (!pages.length && !restoreAll) return planMerge(project, entry, remote, true)
-  return { name: pick(project?.name, entry.base.name, remote.name), pages, fetch }
+  // Missing from the cloud while its server is older than this app.
+  const folderThere = remote.folder ?? entry.base.folder ?? ''
+  const folderHere = cloudFolder(project?.folder)
+  const folder = project && folderHere !== (entry.base.folder ?? '') ? folderHere : folderThere
+  return { folder: folder || undefined, name: pick(project?.name, entry.base.name, remote.name), pages, fetch }
 }

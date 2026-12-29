@@ -1,13 +1,17 @@
 import secrets
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
+from starlette.background import BackgroundTask
 
+from . import reports
 from .config import settings
 from .db import Db
-from .routes import auth, projects
+from .routes import auth, comments, projects
+from .schemas import ErrorIn
+from .security import ClientIp, report_limiter
 
 app = FastAPI(title="Archidraw", docs_url="/api/docs", redoc_url=None, openapi_url="/api/openapi.json")
 
@@ -67,9 +71,25 @@ async def invalid(_: Request, error: RequestValidationError):
     return JSONResponse({"detail": detail or "Some of the data isn't valid.", "problems": problems}, 422)
 
 
+@app.exception_handler(Exception)
+async def broken(request: Request, error: Exception):
+    route = request.scope.get("route")
+    where = f"{request.method} {getattr(route, 'path', 'an unknown address')}"
+    task = BackgroundTask(reports.record_exception, where, error)
+    return JSONResponse({"detail": "Something went wrong here. Please try again."}, 500, background=task)
+
+
 app.include_router(auth.router)
 app.include_router(projects.router)
 app.include_router(projects.shared)
+app.include_router(comments.router)
+
+
+@app.post("/api/errors", status_code=204)
+def report_error(body: ErrorIn, ip: ClientIp, after: BackgroundTasks) -> None:
+    """From the app in someone's browser, logged in or not."""
+    report_limiter.hit(ip)
+    after.add_task(reports.record, body.message, body.details)
 
 
 @app.get("/api/health")

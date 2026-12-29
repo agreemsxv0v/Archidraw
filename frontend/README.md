@@ -18,16 +18,21 @@ Then open http://localhost:5173. Drawing works without the backend; to log in an
 | `src/Canvas.tsx` | Excalidraw canvas, autosave, inserting icons and images |
 | `src/scene.ts` | Image/PDF import and PNG/SVG/PDF/project export |
 | `src/templates.ts` | Ready-made pages: add new templates here |
+| `src/sheet.ts` | The boxes, tables and arrows that templates and text diagrams are made of |
+| `src/outline.ts`, `src/diagram.ts`, `src/TextDialog.tsx` | Diagrams from text: reading it, laying it out, and the window to write it in |
 | `src/ArrowStyles.tsx` | Arrow style buttons, and remembering the last drawing style |
 | `src/icons.ts` | The architecture icon list: add new icons here |
 | `src/db.ts` | Storage in the browser (IndexedDB) |
 | `src/api.ts` | Requests to the backend |
 | `src/sync.ts` | Keeps projects here and in the account in step |
 | `src/merge.ts` | Rules for combining changes from two devices |
+| `src/history.ts`, `src/HistoryPanel.tsx` | Which old versions of a page to keep, and going back to them |
 | `src/Account.tsx` | Log in, sign up, sync status and deleting the account |
 | `src/ShareDialog.tsx` | Making and stopping view-only links |
 | `src/Viewer.tsx` | What people with such a link see |
+| `src/CommentsPanel.tsx` | Comments, for the owner and for visitors |
 | `src/ErrorBoundary.tsx` | What is shown after a crash |
+| `src/report.ts` | Reports of what broke, without anything private |
 | `scripts/copy-assets.mjs` | Copies fonts and PDF data into `public/vendor` before dev and build |
 | `scripts/offline.ts`, `scripts/sw.js` | Keeps the app in the browser, so it opens without internet |
 

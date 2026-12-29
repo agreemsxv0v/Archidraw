@@ -5,6 +5,8 @@ import { offline } from './scripts/offline.ts'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), offline()],
+  // Says in error reports which version broke. Vercel sets this.
+  define: { __BUILD__: JSON.stringify((process.env.VERCEL_GIT_COMMIT_SHA ?? 'local').slice(0, 7)) },
   server: {
     // The backend. `npm run preview` uses this too.
     proxy: { '/api': process.env.API_URL ?? 'http://127.0.0.1:8001' },
