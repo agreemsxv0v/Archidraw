@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type PointerEvent } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Folder, FolderOpen, LayoutTemplate, Moon, MoreHorizontal, Plus, Search, Sun } from 'lucide-react'
 import AccountButton, { EmailNotices } from './Account'
 import type { Theme } from './App'
@@ -6,6 +6,7 @@ import { Backdrop, Pattern } from './Backdrop'
 import { createProject, deleteClosedProject, listProjects, loadThumbs, updateProject, type NewPage, type Project } from './db'
 import FolderDialog from './FolderDialog'
 import Hero from './Hero'
+import { light } from './motion'
 import { newComments } from './seen'
 import { requestSync, useSync } from './sync'
 import TemplateDialog from './TemplateDialog'
@@ -29,22 +30,6 @@ function ago(time: number) {
   if (minutes > -24 * 60) return relative.format(Math.round(minutes / 60), 'hour')
   if (minutes > -7 * 24 * 60) return relative.format(Math.round(minutes / 60 / 24), 'day')
   return day.format(time)
-}
-
-/** Tells each card where the pointer is, for the light on its edge and its tilt. */
-function light({ currentTarget, clientX, clientY, pointerType }: PointerEvent<HTMLUListElement>) {
-  if (pointerType === 'touch') return
-  const cards = [...currentTarget.children] as HTMLElement[]
-  const boxes = cards.map((card) => card.getBoundingClientRect())
-  cards.forEach(({ style }, i) => {
-    const x = clientX - boxes[i].left
-    const y = clientY - boxes[i].top
-    style.setProperty('--x', `${x}px`)
-    style.setProperty('--y', `${y}px`)
-    const part = (at: number, size: number) => Math.min(1, Math.max(0, at / size)) - 0.5
-    style.setProperty('--tilt-x', `${-6 * part(y, boxes[i].height)}deg`)
-    style.setProperty('--tilt-y', `${7 * part(x, boxes[i].width)}deg`)
-  })
 }
 
 export default function Dashboard({ onOpen, theme, onToggleTheme }: { onOpen: (id: string) => void; theme: Theme; onToggleTheme: () => void }) {

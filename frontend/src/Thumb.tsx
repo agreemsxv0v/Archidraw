@@ -3,7 +3,8 @@ import type { SyntheticEvent } from 'react'
 const SIDE = 24
 
 /**
- * Whether a picture is a drawing on white, which the dark theme can show as light lines on dark.
+ * Notes a picture's background colour, and tells whether it is a drawing on white,
+ * which the dark theme can show as light lines on dark.
  * Photos would turn into negatives, so when in doubt it is not.
  */
 function onPaper(image: HTMLImageElement) {
@@ -14,6 +15,10 @@ function onPaper(image: HTMLImageElement) {
   context.imageSmoothingQuality = 'high'
   context.drawImage(image, 0, 0, SIDE, SIDE)
   const { data } = context.getImageData(0, 0, SIDE, SIDE)
+  // A page's own colour fills the whole card, instead of a strip across it. Photos have no such colour.
+  const [first, ...others] = [0, SIDE - 1, SIDE * (SIDE - 1), SIDE * SIDE - 1].map((i) => [...data.slice(i * 4, i * 4 + 4)])
+  const plain = others.every((corner) => corner.every((value, i) => Math.abs(value - first[i]) < 10))
+  image.style.setProperty('--paper', plain ? `rgb(${first.slice(0, 3)})` : 'none')
   let white = 0
   let dark = 0
   for (let i = 0; i < data.length; i += 4) {

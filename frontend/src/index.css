@@ -150,27 +150,28 @@ button:disabled { opacity: .5; cursor: default !important; }
 .projects { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 24px; }
 .projects li { position: relative; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); }
 /* Light that runs along the edge nearest the pointer. */
-.projects li::before {
+:is(.projects, .pages) li::before {
   content: ''; position: absolute; inset: -1px; z-index: 1; padding: 1.5px; border-radius: 14px; pointer-events: none; opacity: 0; transition: opacity .3s;
   background: radial-gradient(220px circle at var(--x, -400px) var(--y, -400px), var(--accent), transparent);
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
 }
-.projects:hover li::before { opacity: 1; }
+:is(.projects, .pages):hover li::before { opacity: 1; }
 /* Keeps an open menu above the cards after it. */
-.projects li:focus-within { z-index: 1; }
-.projects .cover { border: 0; border-bottom: 1px solid var(--line); border-radius: 13px 13px 0 0; padding: 10px; }
+.projects li:focus-within { z-index: 2; }
+.projects .cover { border: 0; border-bottom: 1px solid var(--line); border-radius: 13px 13px 0 0; }
+.projects .cover img { padding: 10px; }
 .projects .caption { padding: 10px 8px 12px 14px; }
 
-.cover { display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 10; padding: 6px; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.cover { display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 10; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
 .cover:hover { border-color: var(--accent); }
-.cover img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.cover img { width: 100%; height: 100%; min-height: 0; padding: 6px; object-fit: contain; background: var(--paper, none); }
 .cover span { color: #56617a; font-size: 13px; }
 /* Drawings are kept black on white. In the dark, white turns see-through and lines turn light, as on the canvas. */
 [data-theme='dark'] :is(.cover, .text-diagram .preview) { background: #0a1120; }
 [data-theme='dark'] :is(.cover span, .text-diagram .preview) { color: var(--muted); }
 [data-theme='dark'] :is(.cover, .preview) img:not([data-paper]) { visibility: hidden; }
 [data-theme='dark'] :is(.cover, .preview) img[data-paper='yes'] { filter: invert(1) hue-rotate(180deg); mix-blend-mode: screen; }
-.projects .cover:has(.pattern) { padding: 0; background: var(--bg); }
+.projects .cover:has(.pattern) { background: var(--bg); }
 .pattern { width: 100%; height: 100%; }
 .pattern path { stroke: var(--line); stroke-width: 1.5; }
 li:hover > .cover .pattern path { stroke: var(--accent); }
@@ -219,9 +220,14 @@ li:hover > .cover .pattern path { stroke: var(--accent); }
 aside { width: 248px; overflow: hidden auto; scrollbar-width: none; background: var(--bg); border-right: 1px solid var(--line); }
 .panel-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 12px; }
 .pages { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
-.pages li { border-radius: 10px; }
+.pages li { position: relative; border-radius: 10px; }
+.pages li:focus-within { z-index: 2; }
+.pages li.dragging { opacity: .4; }
+/* Only round the picture, not the name under it. */
+.pages li::before, .pages li::after { inset: 0 0 auto; aspect-ratio: 16 / 10; border-radius: 10px; }
 .pages li.drop { box-shadow: 0 0 0 2px var(--accent); }
-.pages .cover[aria-current] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.pages .cover[aria-current] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), var(--glow); }
+.pages li:has([aria-current]) .caption > span { color: var(--accent); font-weight: 600; }
 .search { display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--muted); }
 .search:focus-within { border-color: var(--accent); }
 .search input { flex: 1; min-width: 0; height: 34px; border: 0; outline: 0; background: none; font: inherit; color: var(--text); }
@@ -438,6 +444,9 @@ aside .error { margin-top: 8px; border-radius: 8px; font-size: 13px; }
 .info strong { overflow-wrap: anywhere; }
 .info .name-input { width: 260px; }
 
+/* Browsers that can't move this show the light standing still. */
+@property --turn { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+
 /* Motion. All of it is decoration, so none of it plays for people who prefer less. */
 @media (prefers-reduced-motion: no-preference) {
   .button, .icon-button, .rail button, .cover, .icon-grid button, .menu-list button, .link, input { transition: background-color .18s, border-color .18s, color .18s, box-shadow .25s, filter .18s, transform .18s var(--ease); }
@@ -465,9 +474,25 @@ aside .error { margin-top: 8px; border-radius: 8px; font-size: 13px; }
   .dialog::backdrop { animation: fade .28s; }
   .info, .error, .progress { animation: fade .3s; }
   .panel-body { animation: slide .28s var(--ease); }
-  .pages li { animation: fade .3s; }
+  .pages li { transition: transform .3s var(--ease), opacity .2s; animation: rise .45s var(--ease) calc(var(--i) * 45ms) backwards; }
+  .pages li:hover:not(.dragging, :has(.menu-list, .name-input)) { transform: perspective(700px) translateY(-3px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)); }
+  .pages li:hover .cover { box-shadow: var(--shadow-high); }
+  .pages li:hover .cover[aria-current] { box-shadow: 0 0 0 1px var(--accent), var(--shadow-high); }
+  .pages li:hover .cover img { transform: scale(1.05); }
+  /* A light that runs twice round a page as it opens, then only while it is pointed at: never stopping would keep the computer busy. */
+  .pages li:has([aria-current])::after {
+    content: ''; position: absolute; z-index: 1; padding: 2px; pointer-events: none; animation: around 3s linear 2, leave .6s 5.4s forwards;
+    background: conic-gradient(from var(--turn), transparent 74%, var(--spark) 94%, #fff 98%, transparent);
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  }
+  .pages li:hover:has([aria-current])::after { animation: around 3s linear infinite; }
+  .panel-body .button.wide svg { transition: transform .35s var(--ease), color .2s; }
+  .panel-body .button.wide:hover svg { color: var(--accent); transform: scale(1.15); }
+  .panel-body .button.wide:hover .lucide-plus { transform: rotate(90deg) scale(1.15); }
   .canvas { animation: fade .35s; }
 
+  @keyframes leave { to { opacity: 0; visibility: hidden; } }
+  @keyframes around { to { --turn: 360deg; } }
   @keyframes rise { from { opacity: 0; transform: translateY(16px); } }
   @keyframes pop { from { opacity: 0; transform: scale(.94); } }
   @keyframes slide { from { opacity: 0; transform: translateX(-12px); } }

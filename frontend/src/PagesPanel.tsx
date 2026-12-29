@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useState, type CSSProperties } from 'react'
 import { LayoutTemplate, MoreHorizontal, Plus, TextCursorInput } from 'lucide-react'
 import type { PageMeta } from './db'
+import { light } from './motion'
 import Thumb from './Thumb'
 import { Menu, NameInput } from './ui'
 
@@ -32,11 +33,12 @@ export default function PagesPanel({ pages, activeId, thumbs, onSelect, onAdd, o
       <button type="button" className="button wide" onClick={onText}>
         <TextCursorInput size={16} /> Create from text
       </button>
-      <ol className="pages">
+      <ol className="pages" onPointerMove={light}>
         {pages.map((page, i) => (
           <li
             key={page.id}
-            className={over === page.id && dragging !== page.id ? 'drop' : undefined}
+            className={dragging === page.id ? 'dragging' : over === page.id ? 'drop' : undefined}
+            style={{ '--i': Math.min(i, 6) } as CSSProperties}
             draggable={renaming !== page.id}
             onDragStart={(e) => {
               e.dataTransfer.effectAllowed = 'move'
