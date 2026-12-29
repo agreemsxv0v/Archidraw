@@ -23,9 +23,16 @@ export class Sheet {
   private skeletons: ExcalidrawElementSkeleton[] = []
   private files: NewPage['files'] = {}
   private boxes: Record<string, Box> = {}
+  private upright: boolean
+
+  /** `upright` turns icon diagrams that run left to right into ones that run down, for phones. */
+  constructor(upright = false) {
+    this.upright = upright
+  }
 
   /** An icon box. `icon` is a label from the icon list. */
   node(id: string, icon: string, x: number, y: number, label = icon) {
+    if (this.upright) [x, y] = [y * 0.9, x * 0.54]
     const component = COMPONENTS.flatMap((g) => g.items).find((c) => c.label === icon)
     if (!component) throw new Error(`Template uses an unknown icon: ${icon}`)
     const svg = renderToStaticMarkup(createElement(Glyph, component)).replace(/(width|height)="22"/g, '$1="96"')
@@ -87,6 +94,9 @@ export class Sheet {
     }
     const start = edge(a, via[0] ?? b)
     const points = [start, ...via, edge(b, via.at(-1) ?? a)].map(({ x, y }) => [x - start.x, y - start.y])
+    // Rows are close together, so a word on an arrow straight down would hide it.
+    const beside = this.upright && !via.length && !points[1][0]
+    if (label && beside) this.text(start.x + 10, start.y + points[1][1] / 2 - 9, label, 14)
     const size = (axis: 0 | 1) => Math.max(...points.map((p) => p[axis])) - Math.min(...points.map((p) => p[axis]))
     this.skeletons.push({
       type: 'arrow', x: start.x, y: start.y, width: size(0), height: size(1),
@@ -96,7 +106,7 @@ export class Sheet {
       startArrowhead: heads ? heads[0] : both ? 'arrow' : null,
       endArrowhead: heads ? heads[1] : 'arrow',
       strokeColor: '#46536b', strokeWidth: 2, roughness: 0, strokeStyle: dashed ? 'dashed' : 'solid',
-      ...(label && { label: { text: label, fontSize: 14, fontFamily: FONT_FAMILY.Nunito, strokeColor: INK } }),
+      ...(label && !beside && { label: { text: label, fontSize: 14, fontFamily: FONT_FAMILY.Nunito, strokeColor: INK } }),
     })
     return this
   }

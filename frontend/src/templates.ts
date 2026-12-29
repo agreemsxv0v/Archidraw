@@ -1,5 +1,6 @@
 // Ready-made pages.
 import type { NewPage } from './db'
+import { onPhone } from './motion'
 import { loadLabelFont, makeThumb } from './scene'
 import { BLUE, GREEN, ORANGE, Sheet } from './sheet'
 
@@ -145,19 +146,22 @@ const TEMPLATES: { name: string; about: string; draw: (sheet: Sheet) => Sheet }[
 
 export type Template = { about: string; page: NewPage }
 
-let built: Promise<Template[]> | undefined
+const built = new Map<boolean, Promise<Template[]>>()
 
-/** Every template with its preview. Built once, on first use. */
-export function getTemplates() {
-  built ??= (async () => {
+/** Every template with its preview, laid out for this screen. Built once, on first use. */
+export function getTemplates(upright = onPhone()) {
+  const ready = built.get(upright)
+  if (ready) return ready
+  const building = (async () => {
     await loadLabelFont()
     return Promise.all(
       TEMPLATES.map(async ({ name, about, draw }) => {
-        const page = draw(new Sheet()).page(name)
+        const page = draw(new Sheet(upright)).page(name)
         return { about, page: { ...page, thumb: await makeThumb(page) } }
       }),
     )
   })()
-  built.catch(() => (built = undefined))
-  return built
+  built.set(upright, building)
+  building.catch(() => built.delete(upright))
+  return building
 }

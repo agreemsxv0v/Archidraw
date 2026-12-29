@@ -1,6 +1,7 @@
 // Draws an outline: works out where everything goes, then makes the boxes and arrows.
 import dagre from '@dagrejs/dagre'
 import type { NewPage } from './db'
+import { onPhone } from './motion'
 import { readOutline, type Outline } from './outline'
 import { loadLabelFont, makeThumb, NODE } from './scene'
 import { Sheet } from './sheet'
@@ -45,7 +46,7 @@ export async function drawText(text: string, wanted: boolean | undefined) {
   const outline = readOutline(text)
   if (!outline.boxes.length) return undefined
   await loadLabelFont()
-  const down = wanted ?? outline.down ?? false
+  const down = wanted ?? outline.down ?? onPhone()
   const page = drawOutline(outline, down)
   return { down, page: { ...page, thumb: await makeThumb(page) }, preview: await makeThumb(page, 1100) }
 }

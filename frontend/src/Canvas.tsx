@@ -124,13 +124,29 @@ export default function Canvas({ ref, projectId, pageId, theme, onStatus, onThum
     }
   }, [flush, refreshThumb])
 
+  /** Brings these into view, clear of the tools above and below. */
+  const show = (elements: readonly ExcalidrawElement[], viewportZoomFactor: number) => {
+    const box = wrapper.current?.getBoundingClientRect()
+    const edge = (selector: string) => wrapper.current?.querySelector(selector)?.getBoundingClientRect()
+    const above = edge('.App-toolbar')
+    const phone = edge('.App-bottom-bar .App-toolbar-content')
+    const below = phone ?? edge('.layer-ui__wrapper__footer-left')
+    const canvasOffsets = {
+      top: box && above?.height ? above.bottom - box.top + 8 : 0,
+      bottom: box && below?.height ? box.bottom - below.top + 8 : 0,
+      // Phones have a few buttons down the side.
+      right: phone ? 34 : 0,
+    }
+    api?.scrollToContent(elements, { fitToViewport: true, viewportZoomFactor, canvasOffsets, animate: false })
+  }
+
   const onChange = (elements: readonly ExcalidrawElement[], state: AppState, files: BinaryFiles) => {
     if (!fitted.current && api) {
       fitted.current = true
       // First visit to an imported page: show all of it.
       if (initial?.view?.scrollX === undefined && elements.length) {
         requestAnimationFrame(() =>
-          api.scrollToContent(elements, { fitToViewport: true, viewportZoomFactor: 0.85, animate: false }),
+          show(elements, 0.93),
         )
       }
     }
@@ -235,7 +251,7 @@ export default function Canvas({ ref, projectId, pageId, theme, onStatus, onThum
       const [dx, dy] = [x - (left + right) / 2, y - (top + bottom) / 2]
       const moved = elements.map((el) => ({ ...el, x: el.x + dx, y: el.y + dy }))
       insert({ elements: moved, files: Object.values(files), groupIds: [...new Set(moved.flatMap((el) => el.groupIds))] })
-      api.scrollToContent(moved, { fitToViewport: true, viewportZoomFactor: 0.8, animate: false })
+      show(moved, 0.9)
       // So undo works right away. Later, as the closing dialog hands the focus back to its button.
       setTimeout(() => wrapper.current?.querySelector<HTMLElement>('.excalidraw-container')?.focus())
     },
