@@ -1,11 +1,12 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import { licenses } from './scripts/licenses.ts'
 import { offline } from './scripts/offline.ts'
 import { wording } from './scripts/wording.ts'
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), wording(), offline()],
+  plugins: [react(), wording(), licenses(), offline()],
   // `npm run dev` prepares packages separately.
   optimizeDeps: { rolldownOptions: { plugins: [{ name: 'wording', transform: wording().transform }] } },
   // Says in error reports which version broke. Vercel sets this.

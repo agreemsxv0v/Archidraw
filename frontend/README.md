@@ -42,6 +42,8 @@ Then open http://localhost:5173. Drawing works without the backend; to log in an
 | `src/CommentsPanel.tsx` | Comments, for the owner and for visitors |
 | `src/ErrorBoundary.tsx` | What is shown after a crash |
 | `src/report.ts` | Reports of what broke, without anything private |
+| `scripts/licenses.ts` | Writes `licenses.txt`, the licence notes of the packages inside the app |
+| `scripts/wording.ts` | Puts our own wording in Excalidraw's menus |
 | `scripts/copy-assets.mjs` | Copies fonts and PDF data into `public/vendor` before dev and build |
 | `scripts/offline.ts`, `scripts/sw.js` | Keeps the app in the browser, so it opens without internet |
 
