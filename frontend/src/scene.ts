@@ -293,16 +293,24 @@ export async function exportSvg(page: PageContent, name: string) {
   download(new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml' }), `${name}.svg`)
 }
 
+export async function exportPagePdf(page: PageContent, name: string, onProgress: (text: string) => void) {
+  requireContent(page)
+  await writePdf(name, 1, async () => page, onProgress)
+}
+
 /** Gets a page's content, including changes that aren't stored yet. */
 export type ReadPage = (pageId: string) => Promise<PageContent>
 
-export async function exportPdf(project: Project, readPage: ReadPage, onProgress: (text: string) => void) {
+export const exportPdf = (project: Project, readPage: ReadPage, onProgress: (text: string) => void) =>
+  writePdf(project.name, project.pages.length, (i) => readPage(project.pages[i].id), onProgress)
+
+async function writePdf(name: string, count: number, readPage: (index: number) => Promise<PageContent>, onProgress: (text: string) => void) {
   const { PDFDocument } = await import('pdf-lib')
   const pdf = await PDFDocument.create()
-  pdf.setTitle(project.name)
-  for (const [i, meta] of project.pages.entries()) {
-    onProgress(`Exporting page ${i + 1} of ${project.pages.length}`)
-    const page = await readPage(meta.id)
+  pdf.setTitle(name)
+  for (let i = 0; i < count; i++) {
+    onProgress(`Exporting page ${i + 1} of ${count}`)
+    const page = await readPage(i)
     if (!page.elements.length) {
       pdf.addPage([BLANK.width * 0.75, BLANK.height * 0.75])
       continue
@@ -313,7 +321,7 @@ export async function exportPdf(project: Project, readPage: ReadPage, onProgress
     pdf.addPage(size).drawImage(image, { x: 0, y: 0, width: size[0], height: size[1] })
   }
   const bytes = await pdf.save()
-  download(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/pdf' }), `${project.name}.pdf`)
+  download(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/pdf' }), `${name}.pdf`)
 }
 
 export async function exportProjectFile(project: Project, readPage: ReadPage) {

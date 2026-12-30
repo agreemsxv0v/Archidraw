@@ -13,7 +13,7 @@ import PagesPanel from './PagesPanel'
 import ShareDialog from './ShareDialog'
 import TemplateDialog from './TemplateDialog'
 import TextDialog from './TextDialog'
-import { exportPdf, exportPng, exportProjectFile, exportSvg, filesToPages, makeThumb, type ReadPage } from './scene'
+import { exportPagePdf, exportPdf, exportPng, exportProjectFile, exportSvg, filesToPages, makeThumb, type ReadPage } from './scene'
 import { markSeen, newComments } from './seen'
 import { onceInCloud, useSync } from './sync'
 import { Menu, messageOf, NameInput, pickFiles } from './ui'
@@ -314,6 +314,7 @@ function Workspace({ ref, initialProject, onExit, theme, onToggleTheme }: Props 
             items={[
               { label: 'This page as PNG', run: () => exportWith(async (read) => exportPng(await read(active.id), pageFileName)) },
               { label: 'This page as SVG', run: () => exportWith(async (read) => exportSvg(await read(active.id), pageFileName)) },
+              { label: 'This page as PDF', run: () => exportWith(async (read) => exportPagePdf(await read(active.id), pageFileName, setProgress)) },
               { label: 'This page as video', hint: 'Moving lights, and your saved paths', run: () => makeVideo() },
               { label: 'All pages as PDF', run: () => exportWith((read) => exportPdf(project, read, setProgress)) },
               { label: 'Project file', hint: 'Editable backup you can open again', run: () => exportWith((read) => exportProjectFile(project, read)) },
